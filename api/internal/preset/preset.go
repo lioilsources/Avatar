@@ -29,7 +29,11 @@ type Preset struct {
 	Sampler    Sampler     `json:"sampler"`
 	Resolution *Resolution `json:"resolution,omitempty"`
 
-	SupportsAttrs    []string `json:"supports_attrs,omitempty"`
+	SupportsAttrs []string `json:"supports_attrs,omitempty"`
+	// RequiredAttrs musí recept zvolit jinak než výchozí hodnotou. U celé
+	// postavy pohlaví: bez něj model volí tělo sám a na GPU dal mužskou
+	// tvář na ženskou postavu.
+	RequiredAttrs    []string `json:"required_attrs,omitempty"`
 	NSFWNegativeLock bool     `json:"nsfw_negative_lock"`
 	FaceRestore      float64  `json:"face_restore"`
 	LicenseTier      string   `json:"license_tier"`

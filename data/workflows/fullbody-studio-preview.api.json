@@ -428,14 +428,14 @@
   "99": {
     "class_type": "FeatherMask",
     "inputs": {
-      "bottom": 28,
-      "left": 28,
+      "bottom": 56,
+      "left": 56,
       "mask": [
         "98",
         0
       ],
-      "right": 28,
-      "top": 28
+      "right": 56,
+      "top": 56
     }
   }
 }

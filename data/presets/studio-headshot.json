@@ -12,7 +12,7 @@
   "prompt_template": "professional studio headshot photo of {trigger} {subject}, {attrs}, soft key light, shallow depth of field, neutral grey backdrop, {quality}",
   "negative_template": "{nsfw_lock}, {attrs_neg}, blurry, out of focus, deformed, disfigured, extra fingers, watermark, text, cartoon, 3d render, plastic skin",
   "identity": { "method": "ipadapter", "weight": 0.75, "start": 0.0, "end": 0.9 },
-  "controlnet": [{ "type": "depth", "weight": 0.45, "start": 0.0, "end": 0.7 }],
+  "controlnet": [{ "type": "depth", "weight": 0.3, "start": 0.0, "end": 0.45 }],
   "sampler": { "name": "dpmpp_2m", "scheduler": "karras", "steps": 28, "cfg": 6.0 },
   "resolution": { "width": 1024, "height": 1024 },
   "supports_attrs": [

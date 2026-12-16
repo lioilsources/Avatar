@@ -505,7 +505,10 @@ func Build(in BuildInput) (Graph, map[string]string, error) {
 		}
 		// Prolnutí do ztracena: okraj výřezu zůstane z base renderu,
 		// jinak by kolem hlavy byl vidět čtverec.
-		feather := max(faceBox.Size/8, 8)
+		// Široké prolnutí: průchod obličeje přegeneruje i kus pozadí kolem
+		// hlavy a při úzkém přechodu (1/8) byl na GPU vidět světlejší čtverec.
+		// Střed výřezu (polovina strany) zůstává plně z průchodu obličeje.
+		feather := max(faceBox.Size/4, 16)
 		g["98"] = Node{
 			ClassType: "SolidMask",
 			Inputs:    map[string]any{"value": 1.0, "width": faceBox.Size, "height": faceBox.Size},

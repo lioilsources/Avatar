@@ -392,7 +392,7 @@ func TestRenderThroughWorker(t *testing.T) {
 		t.Fatal("lease bez práce")
 	}
 
-	job := e.json(http.MethodPost, "/v1/renders", tok, map[string]any{"face_id": faceID, "preset_id": "fullbody-studio"}, http.StatusAccepted)
+	job := e.json(http.MethodPost, "/v1/renders", tok, map[string]any{"face_id": faceID, "preset_id": "fullbody-studio", "attrs": map[string]any{"gender": "man"}}, http.StatusAccepted)
 	jobID := job["job_id"].(string)
 
 	if !e.step() {

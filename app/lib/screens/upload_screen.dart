@@ -251,7 +251,11 @@ class _UploadScreenState extends State<UploadScreen> {
   @override
   Widget build(BuildContext context) {
     final usable = _photos.where((p) => p.ok).length;
-    final canGenerate = usable > 0 && _selected != null && !_busy;
+    final missing = _selected == null
+        ? const <String>[]
+        : _look.missingRequired(_selected!);
+    final canGenerate =
+        usable > 0 && _selected != null && missing.isEmpty && !_busy;
 
     return Scaffold(
       appBar: AppBar(
@@ -312,6 +316,32 @@ class _UploadScreenState extends State<UploadScreen> {
                   ),
               ],
             ),
+
+          // Povinné volby (u celé postavy pohlaví) přímo tady: bez nich
+          // model volí tělo sám a tvář z fotky skončí na cizí postavě.
+          if (_catalog != null && _selected != null)
+            for (final id in _selected!.requiredAttrs)
+              if (_catalog!.attributes[id] case final def?) ...[
+                const SizedBox(height: 12),
+                Text(def.displayName,
+                    style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final o in def.options)
+                      if (o != def.defaultValue)
+                        ChoiceChip(
+                          label: Text(def.optionName(o)),
+                          selected: _look.discrete(id) == o,
+                          onSelected: _busy
+                              ? null
+                              : (_) => setState(() => _look.setDiscrete(
+                                  id, o, def.defaultValue as String? ?? '')),
+                        ),
+                  ],
+                ),
+              ],
 
           if (_catalog != null &&
               _selected != null &&

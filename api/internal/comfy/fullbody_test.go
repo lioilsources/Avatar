@@ -273,7 +273,7 @@ func TestFaceDetailPassCropsRendersAndPastesBack(t *testing.T) {
 	}
 	// Prolnutí do ztracena, jinak je kolem hlavy vidět čtverec.
 	feather := g[linkTarget(t, paste, "mask")]
-	if feather.ClassType != "FeatherMask" || feather.Inputs["left"].(int) < 8 {
+	if feather.ClassType != "FeatherMask" || feather.Inputs["left"].(int) < box.Size/4 {
 		t.Errorf("maska vlepení nemá prolnutí: %+v", feather)
 	}
 

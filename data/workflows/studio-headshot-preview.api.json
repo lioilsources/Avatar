@@ -125,7 +125,7 @@
         "52",
         0
       ],
-      "end_percent": 0.7,
+      "end_percent": 0.45,
       "image": [
         "50",
         0
@@ -139,7 +139,7 @@
         0
       ],
       "start_percent": 0,
-      "strength": 0.45,
+      "strength": 0.3,
       "vae": [
         "1",
         2

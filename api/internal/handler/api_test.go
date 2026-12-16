@@ -108,6 +108,7 @@ func TestPresetsEndpointMarksFullBodyPresets(t *testing.T) {
 			ID            string   `json:"id"`
 			Pose          string   `json:"pose"`
 			SupportsAttrs []string `json:"supports_attrs"`
+			RequiredAttrs []string `json:"required_attrs"`
 			Resolution    struct {
 				Width  int `json:"width"`
 				Height int `json:"height"`
@@ -126,6 +127,9 @@ func TestPresetsEndpointMarksFullBodyPresets(t *testing.T) {
 			}
 			if p.Resolution.Height <= p.Resolution.Width {
 				t.Errorf("celotělový preset není na výšku: %+v", p.Resolution)
+			}
+			if len(p.RequiredAttrs) != 1 || p.RequiredAttrs[0] != "gender" {
+				t.Errorf("celotělový preset nehlásí povinné pohlaví: %v", p.RequiredAttrs)
 			}
 		case "studio-headshot":
 			if p.Pose != "" {

@@ -22,6 +22,7 @@
   },
   "sampler": { "name": "euler_ancestral", "scheduler": "normal", "steps": 28, "cfg": 5.5 },
   "resolution": { "width": 832, "height": 1216 },
+  "required_attrs": ["gender"],
   "supports_attrs": [
     "gender", "age", "ethnicity", "build", "height", "shoulders",
     "bust", "hips", "glutes", "tattoos", "skin_tone", "freckles",

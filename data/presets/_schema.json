@@ -152,6 +152,12 @@
         "height": { "type": "integer", "minimum": 512, "maximum": 2048 }
       }
     },
+    "required_attrs": {
+      "type": "array",
+      "default": [],
+      "items": { "type": "string" },
+      "description": "Podmnožina supports_attrs, kterou recept musí zvolit jinak než výchozí hodnotou. Bez ní API render odmítne (400)."
+    },
     "supports_attrs": {
       "type": "array",
       "default": [],

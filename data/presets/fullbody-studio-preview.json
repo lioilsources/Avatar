@@ -23,6 +23,7 @@
   },
   "sampler": { "name": "dpmpp_sde", "scheduler": "karras", "steps": 8, "cfg": 2.0 },
   "resolution": { "width": 704, "height": 1024 },
+  "required_attrs": ["gender"],
   "supports_attrs": [
     "gender", "age", "ethnicity", "build", "height", "shoulders",
     "bust", "hips", "glutes", "tattoos", "skin_tone", "freckles",
