@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'screens/upload_screen.dart';
 import 'services/api_client.dart';
+import 'services/device_store.dart';
 
 /// Adresa API. Přepíná se při buildu:
-///   flutter run --dart-define=AVATAR_API_URL=http://192.168.88.66:8092
+///   flutter run --dart-define=AVATAR_API_URL=http://IP_MACU:8092
 ///
 /// Výchozí 10.0.2.2 je host viděný z Android emulátoru; na fyzickém
 /// telefonu je potřeba adresu předat explicitně.
@@ -23,7 +24,9 @@ class AvatarStudioApp extends StatefulWidget {
 }
 
 class _AvatarStudioAppState extends State<AvatarStudioApp> {
-  late final ApiClient _api = ApiClient(baseUrl: kApiUrl);
+  // Token zařízení žije v Keychainu / Keystore.
+  late final ApiClient _api =
+      ApiClient(baseUrl: kApiUrl, store: SecureDeviceStore());
 
   @override
   void dispose() {

@@ -165,7 +165,7 @@ class _ResultScreenState extends State<ResultScreen> {
                 onRerender: _rerender,
               ),
             JobStatus.error => _Failure(message: _error ?? 'render selhal'),
-            _ => _Progress(job: _job),
+            _ => RenderProgress(job: _job),
           },
         ),
       ),
@@ -173,9 +173,11 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 }
 
-class _Progress extends StatelessWidget {
+/// Průběh renderu. Čekající job ukazuje „Čeká na GPU“: GPU stroj se
+/// půjčuje přes broker a první render po pauze může chvíli trvat.
+class RenderProgress extends StatelessWidget {
   final RenderJob job;
-  const _Progress({required this.job});
+  const RenderProgress({super.key, required this.job});
 
   @override
   Widget build(BuildContext context) {
@@ -194,12 +196,20 @@ class _Progress extends StatelessWidget {
         const SizedBox(height: 24),
         Text(
           switch (job.status) {
-            JobStatus.queued => 'Ve frontě…',
+            JobStatus.queued => 'Čeká na GPU…',
             JobStatus.running => job.stage.isEmpty ? 'Renderuju…' : job.stage,
             _ => 'Pracuju…',
           },
           style: Theme.of(context).textTheme.titleMedium,
         ),
+        if (job.status == JobStatus.queued) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Grafická karta se právě uvolňuje, může to chvíli trvat.',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        ],
         if (job.percent > 0) ...[
           const SizedBox(height: 4),
           Text('${job.percent.toStringAsFixed(0)} %'),

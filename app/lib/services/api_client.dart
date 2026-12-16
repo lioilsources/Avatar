@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../models/attribute.dart';
 import '../models/preset.dart';
 import '../models/render_job.dart';
+import 'device_store.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -16,15 +17,97 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// Verze textu souhlasu. Změna textu = nová verze = souhlas znovu.
+const String kConsentVersion = '2026-12-16';
+
 /// Klient avatar-api.
+///
+/// Všechno kromě katalogu chce `Authorization: Bearer <device_token>`.
+/// Token si klient vyžádá sám při prvním požadavku a uloží do [DeviceStore].
 class ApiClient {
   final String baseUrl;
   final http.Client _http;
+  final DeviceStore store;
 
-  ApiClient({required this.baseUrl, http.Client? client})
-      : _http = client ?? http.Client();
+  Future<String>? _registering;
+
+  ApiClient({required this.baseUrl, http.Client? client, DeviceStore? store})
+      : _http = client ?? http.Client(),
+        store = store ?? MemoryDeviceStore();
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
+
+  /// Vrátí token zařízení; když žádný není, zaregistruje zařízení.
+  Future<String> _token() async {
+    final existing = await store.readToken();
+    if (existing != null && existing.isNotEmpty) return existing;
+    // Souběžné požadavky nesmí založit víc zařízení.
+    return _registering ??= _register().whenComplete(() => _registering = null);
+  }
+
+  Future<String> _register() async {
+    final resp = await _http.post(_uri('/v1/devices'));
+    final body = _decode(resp);
+    final token = body['device_token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw ApiException('server nevrátil token zařízení');
+    }
+    await store.writeToken(token);
+    // Nové zařízení na serveru nemá souhlas ani identity.
+    await store.deleteConsent();
+    await store.writeFaces(const []);
+    return token;
+  }
+
+  /// Pošle požadavek s tokenem. Při 401 (token zneplatněný, např. po
+  /// obnově serveru) se zařízení zaregistruje znovu a požadavek zopakuje.
+  Future<http.Response> _authed(
+      Future<http.Response> Function(Map<String, String> headers) send) async {
+    var resp = await send({'Authorization': 'Bearer ${await _token()}'});
+    if (resp.statusCode == 401) {
+      await store.deleteToken();
+      resp = await send({'Authorization': 'Bearer ${await _token()}'});
+    }
+    return resp;
+  }
+
+  /// Má uživatel potvrzený aktuální souhlas?
+  Future<bool> hasConsent() async =>
+      await store.readConsent() == kConsentVersion;
+
+  /// Zapíše souhlas na server a lokálně.
+  Future<void> recordConsent() async {
+    final resp = await _authed((h) => _http.post(
+          _uri('/v1/consents'),
+          headers: {...h, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'version': kConsentVersion,
+            'adult': true,
+            'own_face': true,
+          }),
+        ));
+    _decode(resp);
+    await store.writeConsent(kConsentVersion);
+  }
+
+  /// Smaže identitu i všechno odvozené (výsledky, LoRA). 404 znamená,
+  /// že už smazaná je — pro uživatele je to totéž.
+  Future<void> deleteFace(String faceId) async {
+    final resp = await _authed(
+        (h) => _http.delete(_uri('/v1/faces/$faceId'), headers: h));
+    if (resp.statusCode != 204 && resp.statusCode != 404) _decode(resp);
+    final faces = await store.readFaces();
+    await store.writeFaces(faces.where((f) => f != faceId).toList());
+  }
+
+  /// Smaže všechny identity, které tohle zařízení nahrálo.
+  Future<int> deleteAllFaces() async {
+    final faces = await store.readFaces();
+    for (final id in faces) {
+      await deleteFace(id);
+    }
+    return faces.length;
+  }
 
   Future<List<Preset>> listPresets() async {
     final resp = await _http.get(_uri('/v1/presets'));
@@ -42,18 +125,23 @@ class ApiClient {
   }
 
   /// Nahraje fotky a založí identitu. Vrací face_id.
+  ///
+  /// Bez souhlasu server vrátí 403 — volající má nejdřív ukázat
+  /// obrazovku souhlasu a zavolat [recordConsent].
   Future<String> createFace(List<({String name, Uint8List bytes})> photos) async {
-    final req = http.MultipartRequest('POST', _uri('/v1/faces'));
-    for (final p in photos) {
-      req.files.add(http.MultipartFile.fromBytes('photos', p.bytes, filename: p.name));
-    }
-
-    final streamed = await _http.send(req);
-    final resp = await http.Response.fromStream(streamed);
+    final resp = await _authed((h) async {
+      final req = http.MultipartRequest('POST', _uri('/v1/faces'));
+      req.headers.addAll(h);
+      for (final p in photos) {
+        req.files.add(http.MultipartFile.fromBytes('photos', p.bytes, filename: p.name));
+      }
+      return http.Response.fromStream(await _http.send(req));
+    });
     final body = _decode(resp);
 
     final id = body['face_id'] as String?;
     if (id == null) throw ApiException('server nevrátil face_id');
+    await store.writeFaces([...await store.readFaces(), id]);
     return id;
   }
 
@@ -64,26 +152,25 @@ class ApiClient {
     Map<String, dynamic> attrs = const {},
     int? seed,
   }) async {
-    final resp = await _http.post(
-      _uri('/v1/renders'),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'face_id': faceId,
-        'preset_id': presetId,
-        'attrs': attrs,
-        'seed': ?seed,
-      }),
-    );
+    final resp = await _authed((h) => _http.post(
+          _uri('/v1/renders'),
+          headers: {...h, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'face_id': faceId,
+            'preset_id': presetId,
+            'attrs': attrs,
+            'seed': ?seed,
+          }),
+        ));
     final body = _decode(resp);
     return RenderJob.fromJson(body);
   }
 
   Future<RenderJob> getRender(String jobId) async {
-    final resp = await _http.get(_uri('/v1/renders/$jobId'));
+    final resp =
+        await _authed((h) => _http.get(_uri('/v1/renders/$jobId'), headers: h));
     return RenderJob.fromJson(_decode(resp));
   }
-
-  String resultUrl(String jobId) => '$baseUrl/v1/renders/$jobId/result';
 
   /// Sleduje průběh renderu přes SSE.
   ///
@@ -92,6 +179,7 @@ class ApiClient {
   /// na polling přes [getRender].
   Stream<RenderJob> watchRender(String jobId) async* {
     final req = http.Request('GET', _uri('/v1/renders/$jobId/events'));
+    req.headers['Authorization'] = 'Bearer ${await _token()}';
     req.headers['Accept'] = 'text/event-stream';
     req.headers['Cache-Control'] = 'no-cache';
 
@@ -129,7 +217,8 @@ class ApiClient {
   ///
   /// Vrací se okamžitě — appka mezitím jede dál na instant tracku.
   Future<TrainStatus> startTraining(String faceId) async {
-    final resp = await _http.post(_uri('/v1/faces/$faceId/train'));
+    final resp = await _authed(
+        (h) => _http.post(_uri('/v1/faces/$faceId/train'), headers: h));
     final body = _decode(resp);
     return TrainStatus(
       faceId: faceId,
@@ -140,7 +229,8 @@ class ApiClient {
   }
 
   Future<TrainStatus> trainingStatus(String faceId) async {
-    final resp = await _http.get(_uri('/v1/faces/$faceId/train'));
+    final resp = await _authed(
+        (h) => _http.get(_uri('/v1/faces/$faceId/train'), headers: h));
     return TrainStatus.fromJson(_decode(resp));
   }
 
@@ -149,17 +239,18 @@ class ApiClient {
   /// Hlavní použití: po dotrénování LoRA dá tentýž recept výrazně
   /// podobnější výsledek, protože identita mezitím povýšila na face_v2.
   Future<RenderJob> rerender(String recipeId, {String? presetId}) async {
-    final resp = await _http.post(
-      _uri('/v1/renders/rerender'),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'recipe_id': recipeId, 'preset_id': ?presetId}),
-    );
+    final resp = await _authed((h) => _http.post(
+          _uri('/v1/renders/rerender'),
+          headers: {...h, 'Content-Type': 'application/json'},
+          body: jsonEncode({'recipe_id': recipeId, 'preset_id': ?presetId}),
+        ));
     return RenderJob.fromJson(_decode(resp));
   }
 
   /// Stáhne hotový obrázek.
   Future<Uint8List> fetchResult(String jobId) async {
-    final resp = await _http.get(_uri('/v1/renders/$jobId/result'));
+    final resp = await _authed(
+        (h) => _http.get(_uri('/v1/renders/$jobId/result'), headers: h));
     if (resp.statusCode != 200) {
       throw ApiException('výsledek se nepodařilo stáhnout', resp.statusCode);
     }
