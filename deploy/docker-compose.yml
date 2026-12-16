@@ -1,0 +1,76 @@
+# Avatar backend (JODA): avatar-api za Caddy, ven přes Cloudflare Tunnel
+# jako https://avatar-api.ol1n.com. Na hostu se nepublikuje žádný port.
+#
+#   cp .env.example .env            # doplnit tokeny a cesty
+#   cp cloudflared/config.yml.example cloudflared/config.yml   # doplnit id tunelu
+#   docker compose up -d --build
+#
+# Render a trénink tu neběží: worker na Macu si bere joby přes /worker/v1.
+name: avatar
+
+services:
+  avatar-api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    image: avatar-api:latest
+    container_name: avatar-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AVATAR_MODE: api
+      AVATAR_STORAGE_DIR: /data
+      AVATAR_DB_PATH: /data/db/avatar.db
+    # Vlastník adresářů v poolu (id -u / id -g na JODĚ), ať kontejner nepotřebuje chown.
+    user: "${AVATAR_UID:?nastav AVATAR_UID v .env}:${AVATAR_GID:?nastav AVATAR_GID v .env}"
+    volumes:
+      # Fotky a výsledky (biometrické údaje) a zvlášť SQLite; oba jsou datasety ZFS.
+      - ${AVATAR_POOL_DIR:?nastav AVATAR_POOL_DIR v .env}:/data
+      - ${AVATAR_POOL_DIR}/db:/data/db
+    networks:
+      - avatar
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "/avatar-api", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: avatar-caddy
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - avatar
+    depends_on:
+      avatar-api:
+        condition: service_healthy
+
+  # Credentials (<tunnel-id>.json) a config.yml leží v ./cloudflared/ a nikdy
+  # se necommitují. Zakládá je deploy.sh jednou:
+  #   cloudflared tunnel create avatar
+  #   cloudflared tunnel route dns avatar avatar-api.ol1n.com
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: avatar-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
+    networks:
+      - avatar
+    depends_on:
+      - caddy
+
+networks:
+  avatar:
+    name: avatar
+
+volumes:
+  caddy-data:
+  caddy-config:

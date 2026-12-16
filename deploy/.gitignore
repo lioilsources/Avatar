@@ -1,0 +1,4 @@
+.env
+cloudflared/*.json
+cloudflared/config.yml
+worker/worker.env

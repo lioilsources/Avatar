@@ -1,0 +1,12 @@
+# Zkopíruj do config.yml a doplň id tunelu (z `cloudflared tunnel create avatar`).
+# Credentials JSON leží vedle a nikdy se necommituje. deploy.sh to udělá sám.
+tunnel: <TUNNEL-ID>
+credentials-file: /etc/cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: avatar-api.ol1n.com
+    service: http://caddy:80
+    originRequest:
+      connectTimeout: 30s
+      httpHostHeader: avatar-api.ol1n.com
+  - service: http_status:404

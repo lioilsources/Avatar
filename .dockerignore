@@ -1,0 +1,6 @@
+# Image potřebuje jen api/ a data/.
+*
+!api/
+!data/
+api/bin/
+api/storage/
