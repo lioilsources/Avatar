@@ -33,7 +33,8 @@ jobs:
 
       - name: Test
         working-directory: app
-        run: flutter test
+        # A new app may have no tests yet; flutter test fails on a missing test/ directory.
+        run: if [ -d test ]; then flutter test; else echo "::notice::no test/ directory, flutter test skipped"; fi
 
   build-android-debug:
     name: Android Debug Build

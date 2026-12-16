@@ -4,7 +4,8 @@
   "iap": false,
   "kids_age_band": null,
   "data_collected": [
-    "photos"
+    "photos",
+    "face"
   ],
-  "_note": "Odpovědi odvodí `distctl forms` z profilu podle shared/stores/formulare.md. Sem patří jen odchylky schválené Olinem. data_collected: appka nahrává fotky obličeje na server autora (render, trénink LoRA) — profil app s „Data Not Collected“ pro Avatar neplatí; čeká na Olinovo schválení a na podporu v distctl."
+  "_note": "distctl forms odvodí odpovědi z profilu podle shared/stores/formulare.md. data_collected: appka nahrává vybrané fotky na server autora (render) a trénuje z nich model tváře (LoRA, biometrický údaj). Další odchylky jen se souhlasem Olina."
 }
