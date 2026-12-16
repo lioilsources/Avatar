@@ -58,6 +58,9 @@ type Identity struct {
 	Weight float64 `json:"weight"`
 	Start  float64 `json:"start"`
 	End    float64 `json:"end"`
+	// HeadMask omezí identitu u portrétu na čtverec hlavy o straně
+	// HeadMask × šířka. Celá postava má masku z kostry pózy.
+	HeadMask float64 `json:"head_mask,omitempty"`
 }
 
 type ControlNet struct {

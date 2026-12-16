@@ -58,6 +58,10 @@
   "42": {
     "class_type": "IPAdapterAdvanced",
     "inputs": {
+      "attn_mask": [
+        "45",
+        0
+      ],
       "clip_vision": [
         "41",
         0
@@ -83,6 +87,41 @@
     },
     "_meta": {
       "title": "identita"
+    }
+  },
+  "43": {
+    "class_type": "SolidMask",
+    "inputs": {
+      "height": 1024,
+      "value": 0,
+      "width": 1024
+    }
+  },
+  "44": {
+    "class_type": "SolidMask",
+    "inputs": {
+      "height": 512,
+      "value": 1,
+      "width": 512
+    }
+  },
+  "45": {
+    "class_type": "MaskComposite",
+    "inputs": {
+      "destination": [
+        "43",
+        0
+      ],
+      "operation": "add",
+      "source": [
+        "44",
+        0
+      ],
+      "x": 256,
+      "y": 128
+    },
+    "_meta": {
+      "title": "maska hlavy"
     }
   },
   "50": {

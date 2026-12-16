@@ -1,6 +1,6 @@
 {
   "id": "fullbody-anime",
-  "version": 1,
+  "version": 2,
   "category": "anime",
   "label": { "cs": "Postava, anime", "en": "Full body anime" },
   "checkpoint": "illustrious_xl_v2.0",

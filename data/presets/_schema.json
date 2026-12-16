@@ -78,7 +78,11 @@
         },
         "weight": { "type": "number", "minimum": 0.0, "maximum": 1.5 },
         "start": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
-        "end": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 }
+        "end": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 },
+        "head_mask": {
+          "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0,
+          "description": "Portrét: omezí identitu na čtverec hlavy (podíl šířky obrázku, uprostřed nahoře). 0 = bez masky. Bez ní plus-face přenese ze selfie i pozadí a oblečení."
+        }
       }
     },
     "controlnet": {

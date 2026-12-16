@@ -214,11 +214,6 @@ func TestIdentityIsMaskedToHead(t *testing.T) {
 		t.Errorf("maska hlavy má špatnou velikost: %+v", head.Inputs)
 	}
 
-	// Portrét masku nemá — tam je obličej přes celý obraz.
-	portrait, _ := buildDefault(t, nil)
-	if _, has := portrait["42"].Inputs["attn_mask"]; has {
-		t.Error("portrétový preset dostal masku identity")
-	}
 }
 
 func TestFaceDetailPassCropsRendersAndPastesBack(t *testing.T) {
@@ -605,5 +600,24 @@ func TestQueueResponseRejectsDroppedNodes(t *testing.T) {
 	}
 	if _, err := parseQueueResponse([]byte(`<html>502</html>`)); err == nil {
 		t.Error("odpověď, která není JSON, prošla")
+	}
+}
+
+// Portrét bez masky přenesl ze selfie i pozadí a bundu (GPU, 16. 12.).
+// Identita se proto omezí na čtverec hlavy uprostřed nahoře.
+func TestHeadshotMasksIdentityToHead(t *testing.T) {
+	g, _ := buildPreset(t, "studio-headshot", nil)
+	_, ipa, ok := findNode(g, "IPAdapterAdvanced")
+	if !ok {
+		t.Fatal("portrét nemá IP-Adapter")
+	}
+	box := g[linkTarget(t, ipa, "attn_mask")]
+	src := g[linkTarget(t, box, "source")]
+	size := src.Inputs["width"].(int)
+	if size <= 0 || size >= 1024 {
+		t.Errorf("maska hlavy má nesmyslnou velikost %d", size)
+	}
+	if x := box.Inputs["x"].(int); x != (1024-size)/2 {
+		t.Errorf("maska hlavy není uprostřed: x=%d", x)
 	}
 }
