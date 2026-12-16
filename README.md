@@ -3,6 +3,16 @@
 Flutter (Android + iOS) + Go API + ComfyUI na DGX Sparku.
 Plán a rozhodnutí: [`AVATAR_PLAN.md`](AVATAR_PLAN.md).
 
+```
+appka ─HTTPS─► Cloudflare Tunnel ─► Caddy ─► avatar-api (JODA, AVATAR_MODE=api)
+                                              │ SQLite + soubory, fronta jobů
+                                              ▼
+                     avatar-worker (Mac M2, AVATAR_MODE=worker)
+                        │ práce ve frontě → sparkctl lease avatar comfyui …
+                        ▼
+                     ComfyUI a trénink LoRA na Sparku (jen během lease)
+```
+
 **Stav: Fáze 0 + Fáze 1 (LoRA track) hotové a ověřené na reálné GPU.
 Celá postava s atributy vzhledu: kód a testy hotové, na GPU zatím neověřené**
 ([`docs/postava.md`](docs/postava.md)).
@@ -35,8 +45,14 @@ api/                      Go backend (chi)
   internal/face           identita (face_v1 / face_v2)
   internal/train          fronta q:train, trénink LoRA, mazání (GDPR)
   internal/recipe         recept jako objekt první třídy
-  internal/store          joby a výsledky (in-memory, TTL)
+  internal/store          SQLite: zařízení, souhlasy, identity, recepty, fronta jobů, audit
+  internal/handler        HTTP: /v1 (appka), /worker/v1 (worker), /admin/v1, retence
+  internal/worker         worker: lease přes sparkctl, ssh tunel, render, trénink, úklid
+  internal/queue          drátové typy mezi API a workerem
   tools/dumpworkflow      export grafů do data/workflows
+
+deploy/                   nasazení: compose (api + caddy + cloudflared), Caddyfile,
+                          deploy.sh, launchd agent workeru (worker/)
 
 bin/
   check-workflows         grafy z data/workflows proti /object_info běžícího ComfyUI
@@ -49,25 +65,44 @@ scripts/
 
 app/                      Flutter
   lib/services/quality_gate.dart   kontrola fotky před uploadem
-  lib/services/api_client.dart     REST + SSE
-  lib/screens/                     upload, editor vzhledu, výsledek
+  lib/services/api_client.dart     REST + SSE, token zařízení
+  lib/services/device_store.dart   token a souhlas v Keychainu / Keystore
+  lib/screens/                     souhlas, upload, editor vzhledu, výsledek
 ```
 
 ---
 
 ## Rozjetí
 
-ComfyUI běží host-native na DGX Sparku (`spark:8188`, mimo Docker).
+ComfyUI běží host-native na DGX Sparku (`spark:8188`, mimo Docker). GPU se
+bere přes broker: `make tunnel` jen tehdy, když ComfyUI běží v rámci lease
+(`sparkctl lease avatar comfyui …`).
+
+Binárka má tři režimy (`AVATAR_MODE`):
+
+| režim | co dělá |
+|---|---|
+| `local` (výchozí) | vývoj: API i worker v jednom procesu, ComfyUI přímo na `AVATAR_COMFY_URL` |
+| `api` | produkce na JODĚ: fronta a data, na ComfyUI nikdy nesahá |
+| `worker` | bere joby z API, GPU si půjčuje přes `sparkctl`, tunel si otevírá sám |
 
 ```bash
 # terminál 1 — tunel na ComfyUI
 cd api && make tunnel
 
-# terminál 2 — API
-cd api && make run          # :8092
+# terminál 2 — API s vestavěným workerem
+cd api && make run          # :8092, AVATAR_MODE=local
 
 # terminál 3 — appka
-cd app && flutter run --dart-define=AVATAR_API_URL=http://<ip-mac>:8092
+cd app && flutter run --dart-define=AVATAR_API_URL=http://IP_MACU:8092
+```
+
+Produkční tvar lokálně (API bez GPU + samostatný worker, ten si sám vezme lease
+a otevře tunel):
+
+```bash
+cd api && make run-api      # terminál 1: AVATAR_MODE=api, WORKER_TOKEN=dev-worker-token
+cd api && make run-worker   # terminál 2: AVATAR_MODE=worker proti 127.0.0.1:8092
 ```
 
 Kontrola, že to žije:
@@ -76,20 +111,67 @@ Kontrola, že to žije:
 curl -s localhost:8092/health | jq
 ```
 
-`status: degraded` znamená, že API běží, ale ComfyUI není vidět — zkontroluj tunel.
+`status: degraded` v režimu local znamená, že API běží, ale ComfyUI není vidět —
+zkontroluj tunel. V režimu api ukazuje `/health` stav fronty a `worker_seen_at`.
+
+Ruční volání API potřebuje token zařízení a souhlas:
+
+```bash
+T=$(curl -s -XPOST localhost:8092/v1/devices | jq -r .device_token)
+curl -s -XPOST -H "Authorization: Bearer $T" localhost:8092/v1/consents \
+  -d '{"version":"dev","adult":true,"own_face":true}'
+```
 
 ### Konfigurace
 
 | proměnná | výchozí | popis |
 |---|---|---|
+API (režimy `api` a `local`):
+
+| proměnná | výchozí | popis |
+|---|---|---|
+| `AVATAR_MODE` | `local` | `api`, `worker` nebo `local` |
 | `AVATAR_LISTEN_ADDR` | `:8092` | |
 | `AVATAR_DATA_DIR` | `../data` | presety, atributy, licence |
 | `AVATAR_STORAGE_DIR` | `./storage` | fotky a výsledky |
-| `AVATAR_COMFY_URL` | `http://127.0.0.1:8188` | |
-| `AVATAR_RENDER_WORKERS` | `2` | strop souběžných renderů |
+| `AVATAR_DB_PATH` | `<storage>/avatar.db` | SQLite |
+| `AVATAR_PUBLIC_BASE_URL` | `http://127.0.0.1:8092` | základ URL v odpovědích (`events`, `result_url`) |
+| `AVATAR_COMFY_URL` | `http://127.0.0.1:8188` | jen režim local |
+| `AVATAR_MAX_UPLOAD_MB` | `12` | strop na jednu fotku |
 | `AVATAR_MAX_PHOTOS` | `5` | |
 | `AVATAR_STRICT_LICENSE` | (zapnuto) | `0` odemkne presety s tierem `verify` — **jen dev** |
-| `AVATAR_TRAIN_SSH_HOST` | (prázdné) | host s GPU pro trénink; prázdné = lokálně |
+| `WORKER_TOKEN` | (v režimu api povinný) | Bearer pro `/worker/v1`; v režimu local se vygeneruje |
+| `ADMIN_TOKEN` | (prázdné = vypnuto) | Bearer pro `/admin/v1/stats` |
+| `AVATAR_MAX_FACES_PER_DEVICE` | `3` | identit na zařízení |
+| `AVATAR_RENDERS_PER_DAY` | `60` | renderů na zařízení za 24 h |
+| `AVATAR_TRAININGS_PER_DAY` | `2` | tréninků na zařízení za 24 h |
+| `AVATAR_DEVICE_REGS_PER_HOUR` | `10` | registrací zařízení z jedné IP za hodinu |
+| `AVATAR_RENDER_RETENTION_DAYS` | `30` | po kolika dnech se mažou výsledky |
+| `AVATAR_PHOTO_RETENTION_DAYS` | `7` | pojistka: fotky identity, která se nikdy netrénovala |
+| `AVATAR_JOB_LEASE_SECONDS` | `300` | job bez heartbeatu se po té době vrátí do fronty |
+| `AVATAR_JOB_MAX_ATTEMPTS` | `3` | pokusů na job |
+| `AVATAR_MAX_RESULT_MB` | `32` | strop na PNG od workeru |
+
+Worker (režim `worker`; vestavěný worker režimu local čte trénink a cesty taky):
+
+| proměnná | výchozí | popis |
+|---|---|---|
+| `AVATAR_API_URL` | (povinné) | např. `https://avatar-api.ol1n.com` |
+| `WORKER_TOKEN` | (povinné) | stejný jako na API |
+| `AVATAR_WORKER_NAME` | `worker-<hostname>` | |
+| `AVATAR_SPARK_HOST` | `spark` | ssh alias GPU stroje (tunel, trénink, mazání) |
+| `AVATAR_SPARKCTL` | `sparkctl` | |
+| `AVATAR_LEASE_SERVICES` | `comfyui` | služby lease |
+| `AVATAR_LEASE_MINUTES` | `60` | délka lease; 5 min před koncem se vrací a bere nový |
+| `AVATAR_LEASE_PRIORITY` | `20` | |
+| `AVATAR_WORKER_IDLE_SECONDS` | `120` | nečinnost, po které se lease vrátí (`sparkctl done`) |
+| `AVATAR_WORKER_POLL_SECONDS` | `10` | |
+| `AVATAR_TUNNEL_LOCAL_PORT` | `18188` | lokální konec ssh tunelu na ComfyUI |
+| `AVATAR_TUNNEL_REMOTE_PORT` | `8188` | |
+| `AVATAR_COMFY_TIMEOUT_SECONDS` | `300` | strop na jeden render |
+| `AVATAR_SPARK_COMFY_DIR` | podle cesty LoRA | kořen ComfyUI na GPU stroji (mazání `input/`, `output/`) |
+| `AVATAR_WORKER_DIR` | `$TMPDIR/avatar-worker` | pracovní kopie fotek pro trénink |
+| `AVATAR_TRAIN_SSH_HOST` | `AVATAR_SPARK_HOST` (local: prázdné) | host s GPU pro trénink; prázdné = lokálně |
 | `AVATAR_TRAIN_RANK` | `8` | rank LoRA (8 ≈ 22 MB, 16 ≈ 44 MB) |
 | `AVATAR_TRAIN_STEPS` | `1000` | kroků tréninku |
 | `AVATAR_TRAIN_RESOLUTION` | `768` | rozlišení tréninku |
@@ -98,22 +180,75 @@ curl -s localhost:8092/health | jq
 
 ## API
 
+Přístup: **veřejné** jsou jen `/health`, `/v1/presets`, `/v1/attributes`
+a `/v1/devices`. Všechno ostatní pod `/v1` chce `Authorization: Bearer
+<device_token>`; identity, recepty a joby patří zařízení a cizí id vrací 404.
+Překročený limit vrací 429, upload bez souhlasu 403.
+
 | metoda | cesta | |
 |---|---|---|
-| `GET` | `/health` | stav včetně dostupnosti ComfyUI |
+| `GET` | `/health` | stav DB, fronty, posledního workeru (v local i ComfyUI) |
 | `GET` | `/v1/presets` | katalog — filtrovaný podle licenčního tieru; celotělové presety mají `pose` |
 | `GET` | `/v1/attributes` | atributy pro editor: typ, skupina, volby, české názvy (bez prompt fragmentů) |
+| `POST` | `/v1/devices` | → `{device_id, device_token}`; token se ukládá jen jako hash, vrací se jednou |
+| `POST` | `/v1/consents` | `{version, adult: true, own_face: true}`; bez souhlasu nejde upload |
 | `POST` | `/v1/faces` | multipart `photos` → `face_id` |
-| `GET` | `/v1/faces/{id}` | |
-| `DELETE` | `/v1/faces/{id}` | maže i odvozená data včetně LoRA (GDPR) |
-| `POST` | `/v1/faces/{id}/train` | spustí trénink LoRA na pozadí |
+| `GET` | `/v1/faces/{id}` | včetně `photos_pruned` (retence) |
+| `DELETE` | `/v1/faces/{id}` | smaže hned fotky, recepty a výsledky na API a zařadí job `delete` (LoRA a pracovní soubory na GPU stroji) |
+| `POST` | `/v1/faces/{id}/train` | zařadí trénink LoRA (job `train`) |
 | `GET` | `/v1/faces/{id}/train` | stav tréninku + verze identity |
-| `POST` | `/v1/renders` | `{face_id, preset_id, attrs, seed?}` → `job_id` |
+| `POST` | `/v1/renders` | `{face_id, preset_id, attrs, seed?}` → `job_id`, `stage: "čeká na GPU"` |
 | `GET` | `/v1/renders/{id}` | stav |
 | `GET` | `/v1/renders/{id}/events` | SSE průběh |
-| `GET` | `/v1/renders/{id}/result` | PNG |
+| `GET` | `/v1/renders/{id}/result` | PNG; po retenci 410 |
 | `POST` | `/v1/renders/rerender` | zrenderuje uložený recept znovu (po dotrénování LoRA) |
 | `GET` | `/v1/recipes/{id}` | recept + fingerprint |
+| `GET` | `/admin/v1/stats` | `ADMIN_TOKEN`: počty zařízení, identit, fronta |
+
+Worker (`Authorization: Bearer $WORKER_TOKEN`, hlavička `X-Avatar-Worker: <jméno>`):
+
+| metoda | cesta | |
+|---|---|---|
+| `GET` | `/worker/v1/queue` | počty čekajících a běžících jobů podle typu |
+| `POST` | `/worker/v1/claim` | `{types: [...]}` → job se zadáním (render: hotový ComfyUI graf + vstupy), 204 = nic |
+| `GET` | `/worker/v1/jobs/{id}/inputs/{name}` | `ref`, `pose`, `photo-N` |
+| `POST` | `/worker/v1/jobs/{id}/heartbeat` | prodlouží claim |
+| `POST` | `/worker/v1/jobs/{id}/progress` | `{percent, stage, step, steps}` |
+| `POST` | `/worker/v1/jobs/{id}/result` | render: PNG; train: `{lora_name, trigger, size_mb}`; delete: `{}` |
+| `POST` | `/worker/v1/jobs/{id}/fail` | `{error, retry}` |
+| `POST` | `/worker/v1/jobs/{id}/release` | vrátí job do fronty bez započtení pokusu (ztracený lease) |
+
+Job, který drží worker a 5 minut neposlal heartbeat, se vrátí do fronty; po
+třetím pokusu končí chybou. 409 znamená, že job workeru už nepatří (vypršel nebo
+byla identita smazána).
+
+### Data a retence
+
+- Zdrojové fotky se po skončení tréninku LoRA (hotového i selhaného) smažou;
+  zůstane jen referenční fotka pro IP-Adapter, bez které by nešly další rendery.
+  Pojistka: identita bez tréninku přijde o fotky po 7 dnech.
+- Výsledky renderů se mažou po 30 dnech, recepty zůstávají (jdou zrenderovat znovu).
+- Smazání identity maže na API všechno hned; LoRA, pracovní fotky a referenční
+  fotku v `input/` ComfyUI smaže worker jobem `delete` (jede i bez lease).
+  Výstup renderu na GPU stroji maže worker hned po předání do API.
+- Audit (`audit` v SQLite): registrace, souhlas, založení a smazání identity, retence.
+
+## Nasazení
+
+API běží na JODĚ (`deploy/`, compose: api + Caddy + cloudflared, bez portů na
+hostu), worker jako launchd agent na Macu M2.
+
+```bash
+deploy/deploy.sh api      # rsync na JODU, .env a tunel poprvé, compose up
+deploy/deploy.sh worker   # spouštět na M2: build, worker.env s tokenem z JODY, launchd
+```
+
+Před prvním nasazením: datasety `~/pool-avatar` a `~/pool-avatar/db` na JODĚ
+(ZFS, vlastník je zakládá sám) a `cloudflared` přihlášený na JODĚ
+(`~/.cloudflared/cert.pem`). Skript tunel `avatar` a DNS
+`avatar-api.ol1n.com` založí jednou. Potom
+`gh variable set DART_DEFINES --repo lioilsources/Avatar` s
+`AVATAR_API_URL=https://avatar-api.ol1n.com`.
 
 ---
 
@@ -197,7 +332,7 @@ kombinace IP-Adapter + LoRA vypadá nejlíp. To podporuje předpoklad plánu,
 
 **Není (podle plánu později):**
 - MediaPipe analýza, TPS warp, masky, inpaint → Fáze 2
-- Postgres (dnes in-memory), auth, kredity, IAP
+- účty a přihlášení (dnes anonymní token zařízení), kredity, IAP, Postgres (dnes SQLite)
 - editor s posuvníky na výsledkové obrazovce (dnes jen před renderem) → Fáze 3
 
 Atributy vrstev `geometry` a `mask` dnes jedou jen přes prompt.
