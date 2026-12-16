@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Porovná referenční grafy z data/workflows/ s /object_info běžícího ComfyUI.
+
+ComfyUI umí uzel s chybějícím povinným vstupem tiše vyřadit a ohlásit
+úspěch. Tahle kontrola to chytí dřív, než se pustí rendery:
+  - neznámý class_type (chybí custom node),
+  - chybějící povinný vstup,
+  - hodnota mimo nabídku u výběrového vstupu (typicky chybějící model).
+
+Použití: bin/check-workflows [--comfy URL] [graf.api.json ...]
+Exit 0 = vše sedí, 1 = nález, 2 = ComfyUI nedostupné.
+"""
+import argparse
+import glob
+import json
+import os
+import sys
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Obrázky se nahrávají až při renderu, v nabídce ještě nejsou.
+SKIP = {("LoadImage", "image")}
+
+
+def options_of(spec):
+    """Vrátí nabídku výběrového vstupu, nebo None. ComfyUI má dva tvary:
+    [["a", "b"], {...}] a ["COMBO", {"options": ["a", "b"]}]."""
+    if not isinstance(spec, list) or not spec:
+        return None
+    head = spec[0]
+    if isinstance(head, list):
+        return head
+    if head == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+        return spec[1].get("options")
+    return None
+
+
+def check(path, info):
+    problems = []
+    graph = json.load(open(path))
+    for node_id, node in sorted(graph.items(), key=lambda kv: int(kv[0])):
+        cls = node.get("class_type")
+        spec = info.get(cls)
+        if spec is None:
+            problems.append(f"uzel {node_id}: neznámý class_type {cls!r}")
+            continue
+        inputs = node.get("inputs", {})
+        required = spec.get("input", {}).get("required", {})
+        optional = spec.get("input", {}).get("optional", {})
+        for name in required:
+            if name not in inputs:
+                problems.append(f"uzel {node_id} ({cls}): chybí povinný vstup {name!r}")
+        for name, val in inputs.items():
+            if (cls, name) in SKIP or isinstance(val, list):
+                continue  # odkaz na jiný uzel
+            opts = options_of(required.get(name) or optional.get(name))
+            if opts is not None and val not in opts:
+                problems.append(f"uzel {node_id} ({cls}): {name}={val!r} není v nabídce")
+    return problems
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--comfy", default=os.environ.get("AVATAR_COMFY_URL", "http://127.0.0.1:18188"))
+    ap.add_argument("graphs", nargs="*")
+    args = ap.parse_args()
+
+    graphs = args.graphs or sorted(glob.glob(os.path.join(ROOT, "data", "workflows", "*.api.json")))
+    try:
+        with urllib.request.urlopen(args.comfy.rstrip("/") + "/object_info", timeout=30) as r:
+            info = json.load(r)
+    except Exception as e:  # noqa: BLE001
+        print(f"ComfyUI na {args.comfy} neodpovídá: {e}", file=sys.stderr)
+        return 2
+
+    failed = 0
+    for g in graphs:
+        problems = check(g, info)
+        name = os.path.basename(g)
+        if problems:
+            failed += 1
+            print(f"✗ {name}")
+            for p in problems:
+                print(f"    {p}")
+        else:
+            print(f"✓ {name}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

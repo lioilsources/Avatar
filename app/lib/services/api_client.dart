@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../models/attribute.dart';
 import '../models/preset.dart';
 import '../models/render_job.dart';
 
@@ -32,6 +33,12 @@ class ApiClient {
     return list
         .map((e) => Preset.fromJson(e as Map<String, dynamic>))
         .toList(growable: false);
+  }
+
+  /// Tabulka atributů pro editor vzhledu.
+  Future<AttributeCatalog> getAttributes() async {
+    final resp = await _http.get(_uri('/v1/attributes'));
+    return AttributeCatalog.fromJson(_decode(resp));
   }
 
   /// Nahraje fotky a založí identitu. Vrací face_id.

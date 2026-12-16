@@ -30,12 +30,15 @@ checkpoints:
     source: https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0
 
   realvis_xl_v5:
-    file: realvisxlV50_v50Bakedvae.safetensors
+    # Jméno souboru podle toho, jak leží na Sparku (stažený z HF, ne z CivitAI).
+    file: RealVisXL_V5.0.safetensors
     tier: safe
     license: openrail++
     note: >-
       Fotorealistický upgrade nad base. Na model kartě nenalezeny žádné dodatky
       nad rámec openrail++. Nižší jistota než base — proto ne pro Fázi 0.
+      Od celotělových presetů (fullbody-studio) se používá: SDXL base celou
+      postavu anatomicky nezvládá.
     source: https://huggingface.co/SG161222/RealVisXL_V5.0
 
   illustrious_xl_v2.0:

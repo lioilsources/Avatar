@@ -8,6 +8,9 @@ class Preset {
   final String profile;
   final String licenseTier;
 
+  /// Výchozí póza celotělového presetu. Null = portrét.
+  final String? pose;
+
   const Preset({
     required this.id,
     required this.version,
@@ -16,7 +19,11 @@ class Preset {
     required this.supportsAttrs,
     required this.profile,
     required this.licenseTier,
+    this.pose,
   });
+
+  /// Preset renderuje celou postavu, ne jen portrét.
+  bool get isFullBody => pose != null;
 
   /// Název pro UI. Preferuje češtinu, spadne na angličtinu, pak na id.
   String get displayName => label['cs'] ?? label['en'] ?? id;
@@ -32,5 +39,6 @@ class Preset {
             .toList(growable: false),
         profile: j['profile'] as String? ?? 'final',
         licenseTier: j['license_tier'] as String? ?? 'verify',
+        pose: j['pose'] as String?,
       );
 }

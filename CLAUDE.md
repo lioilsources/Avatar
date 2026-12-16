@@ -3,7 +3,7 @@
 <!-- Max 80 řádků. Co se nevejde, jde do docs/ a sem jeden odkaz. Veřejné repo: žádné LAN IP, domovské cesty, ID. -->
 
 ## Účel
-Appka na portréty z vlastních fotek: Flutter (Android + iOS) + Go API, render přes ComfyUI na SPARKu (SDXL, IP-Adapter, depth ControlNet, per-user LoRA).
+Appka na portréty a celé postavy z vlastních fotek: Flutter (Android + iOS) + Go API, render přes ComfyUI na SPARKu (SDXL, IP-Adapter, depth/openpose ControlNet, per-user LoRA).
 
 ## Build a test
 ```
@@ -15,15 +15,18 @@ cd app && flutter analyze
 Lokální běh: `cd api && make tunnel` + `make run` (:8092), appka `flutter run --dart-define=AVATAR_API_URL=…`. Konfigurace přes `AVATAR_*` proměnné, tabulka v README.
 
 ## Mapa
-- `data/` licenční registr, atributy, presety, vygenerované ComfyUI grafy
-- `api/` Go backend (chi): preset store, comfy klient, trénink LoRA, recepty
+- `data/` licenční registr, atributy, knihovna póz (`poses.yaml`), presety, vygenerované ComfyUI grafy
+- `api/` Go backend (chi): preset store, comfy klient, trénink LoRA, recepty, `internal/pose` kostry
+- `bin/` ověření na GPU (`check-workflows`, `verify-fullbody`); výstupy do gitignorovaného `run/`
 - `scripts/` Python skripty pro GPU stroj (trénink LoRA, ořez obličeje, měření podobnosti)
-- `app/` Flutter klient (quality gate, upload, výsledek)
+- `app/` Flutter klient (quality gate, upload, editor vzhledu, výsledek)
 - `docs/` výsledky fází a licenční audit
 
 ## Invarianty
 - Licenční čistota je tvrdý constraint: modely mimo `data/licenses.yaml` nebo s tierem `blocked` se nesmí použít; hlídá to `go test ./internal/preset/`.
 - Mazání identity maže i odvozená data včetně LoRA (GDPR).
+- Žádný explicitní obsah, spodní prádlo ani plavky; věk jen dospělí. Každý preset má `nsfw_negative_lock: true` (hlídá test). Výstup nese tvář skutečného člověka.
+- Rendery s tváří z fotky (`run/`) se necommitují ani neposílají ven.
 
 ## Odchylky
 - Odchylka od lang.md: komentáře v kódu jsou česky.
@@ -31,4 +34,5 @@ Lokální běh: `cd api && make tunnel` + `make run` (:8092), appka `flutter run
 ## Kam dál
 - `README.md` stav, rozjetí, API, naměřené časy
 - `AVATAR_PLAN.md` plán a rozhodnutí
+- `docs/postava.md` celá postava, slovník atributů, ladění
 - `docs/licence-audit.md`, `docs/faze1-*.md`

@@ -1,0 +1,37 @@
+{
+  "id": "fullbody-anime",
+  "version": 1,
+  "category": "anime",
+  "label": { "cs": "Postava, anime", "en": "Full body anime" },
+  "checkpoint": "illustrious_xl_v2.0",
+  "profile": "final-stylized",
+  "prompt_dialect": "booru",
+  "loras": [
+    { "name": "$user_lora", "weight": 0.6, "optional": true }
+  ],
+  "prompt_template": "{quality}, {subject}, {trigger}, {pose}, {attrs}, simple background, grey background, soft lighting",
+  "negative_template": "{nsfw_lock}, {attrs_neg}, lowres, bad quality, worst quality, bad anatomy, bad hands, extra digits, sketch, jpeg artifacts, signature, watermark, artist name, multiple girls, multiple boys",
+  "identity": { "method": "ipadapter", "weight": 0.5, "start": 0.0, "end": 0.8 },
+  "pose": { "default": "standing", "weight": 0.8, "start": 0.0, "end": 0.6 },
+  "face_detail": {
+    "denoise": 0.4,
+    "steps": 20,
+    "size": 1024,
+    "identity_weight": 0.7,
+    "prompt_template": "{quality}, {subject}, {trigger}, portrait, close-up, face focus, {attrs}, detailed face, detailed eyes, simple background"
+  },
+  "sampler": { "name": "euler_ancestral", "scheduler": "normal", "steps": 28, "cfg": 5.5 },
+  "resolution": { "width": 832, "height": 1216 },
+  "supports_attrs": [
+    "gender", "age", "ethnicity", "build", "height", "shoulders",
+    "bust", "hips", "glutes", "tattoos", "skin_tone", "freckles",
+    "beard", "hair_style", "bangs", "hair_color", "hair_accent", "hair_dye",
+    "eye_color", "eye_size", "eyebrows", "lips_fullness", "nose_width", "jaw_width",
+    "makeup", "lipstick", "nails", "mood", "outfit", "outfit_color",
+    "outfit_material", "outfit_vibe", "footwear", "headwear", "jewelry_metal", "earrings",
+    "piercings", "necklace", "bracelets", "rings", "glasses", "pose"
+  ],
+  "nsfw_negative_lock": true,
+  "face_restore": 0.0,
+  "license_tier": "safe"
+}

@@ -1,0 +1,168 @@
+# Knihovna póz pro celotělové presety.
+#
+# Póza je kostra ve formátu OpenPose (18 bodů COCO). API z ní při renderu
+# nakreslí hint pro ControlNet — žádný PNG v repu, žádný preprocesor.
+#
+# Proč pevné kostry a ne detekce: z kostry je předem známo, KDE bude hlava.
+# Díky tomu jde identitu (IP-Adapter) omezit jen na hlavu a obličej po base
+# renderu dorenderovat ve výřezu, a to bez detektoru obličejů — běžné
+# detektory (YOLO, InsightFace) licenčně neprojdou (viz licenses.yaml).
+#
+# Souřadnice jsou v pixelech plátna `canvas`; na rozlišení presetu se
+# přepočítají poměrem. Strany jsou z pohledu POSTAVY: r_ = její pravá,
+# tedy u postavy čelem ke kameře vlevo na obrázku.
+# Bod, který chybí, se nekreslí (u pózy po kolena chybí kotníky).
+#
+# Volby atributu `pose` v attributes.yaml musí sedět na klíče tady.
+
+version: 1
+canvas: [832, 1216]
+
+poses:
+  standing:
+    label: { cs: "Stojí", en: "Standing" }
+    prompt:
+      natural: "full body shot, standing, facing the camera, arms relaxed at the sides"
+      booru: "full body, standing, looking at viewer, arms at sides"
+    keypoints:
+      nose: [416, 160]
+      neck: [416, 262]
+      r_eye: [396, 140]
+      l_eye: [436, 140]
+      r_ear: [368, 150]
+      l_ear: [464, 150]
+      r_shoulder: [304, 262]
+      r_elbow: [288, 448]
+      r_wrist: [280, 606]
+      l_shoulder: [528, 262]
+      l_elbow: [544, 448]
+      l_wrist: [552, 606]
+      r_hip: [351, 580]
+      r_knee: [356, 846]
+      r_ankle: [360, 1098]
+      l_hip: [481, 580]
+      l_knee: [476, 846]
+      l_ankle: [472, 1098]
+
+  hand_on_hip:
+    label: { cs: "Ruka v bok", en: "Hand on hip" }
+    prompt:
+      natural: "full body shot, standing with one hand on the hip, weight on one leg, facing the camera"
+      booru: "full body, standing, hand on own hip, contrapposto, looking at viewer"
+    keypoints:
+      nose: [410, 160]
+      neck: [416, 262]
+      r_eye: [390, 140]
+      l_eye: [430, 140]
+      r_ear: [364, 152]
+      l_ear: [458, 150]
+      r_shoulder: [306, 268]
+      r_elbow: [286, 452]
+      r_wrist: [284, 610]
+      l_shoulder: [526, 256]
+      l_elbow: [626, 400]
+      l_wrist: [520, 548]
+      r_hip: [348, 576]
+      r_knee: [356, 846]
+      r_ankle: [362, 1100]
+      l_hip: [480, 588]
+      l_knee: [500, 850]
+      l_ankle: [520, 1098]
+
+  arms_crossed:
+    label: { cs: "Založené ruce", en: "Arms crossed" }
+    prompt:
+      natural: "full body shot, standing with arms crossed over the chest, facing the camera"
+      booru: "full body, standing, crossed arms, looking at viewer"
+    keypoints:
+      nose: [416, 160]
+      neck: [416, 262]
+      r_eye: [396, 140]
+      l_eye: [436, 140]
+      r_ear: [368, 150]
+      l_ear: [464, 150]
+      r_shoulder: [304, 262]
+      r_elbow: [296, 440]
+      r_wrist: [468, 420]
+      l_shoulder: [528, 262]
+      l_elbow: [536, 440]
+      l_wrist: [364, 436]
+      r_hip: [351, 580]
+      r_knee: [354, 846]
+      r_ankle: [352, 1098]
+      l_hip: [481, 580]
+      l_knee: [478, 846]
+      l_ankle: [480, 1098]
+
+  walking:
+    label: { cs: "Jde", en: "Walking" }
+    prompt:
+      natural: "full body shot, walking towards the camera, mid-stride"
+      booru: "full body, walking, looking at viewer"
+    keypoints:
+      nose: [416, 160]
+      neck: [416, 262]
+      r_eye: [396, 140]
+      l_eye: [436, 140]
+      r_ear: [368, 150]
+      l_ear: [464, 150]
+      r_shoulder: [308, 264]
+      r_elbow: [280, 440]
+      r_wrist: [270, 590]
+      l_shoulder: [524, 260]
+      l_elbow: [552, 440]
+      l_wrist: [530, 580]
+      r_hip: [352, 580]
+      r_knee: [362, 830]
+      r_ankle: [372, 1080]
+      l_hip: [480, 580]
+      l_knee: [476, 850]
+      l_ankle: [462, 1040]
+
+  sitting:
+    label: { cs: "Sedí", en: "Sitting" }
+    prompt:
+      natural: "full body shot, sitting on a stool, facing the camera, hands resting on the thighs"
+      booru: "full body, sitting, on stool, looking at viewer, hands on own thighs"
+    keypoints:
+      nose: [416, 300]
+      neck: [416, 402]
+      r_eye: [396, 280]
+      l_eye: [436, 280]
+      r_ear: [368, 290]
+      l_ear: [464, 290]
+      r_shoulder: [304, 402]
+      r_elbow: [286, 580]
+      r_wrist: [330, 720]
+      l_shoulder: [528, 402]
+      l_elbow: [546, 580]
+      l_wrist: [502, 720]
+      r_hip: [351, 720]
+      r_knee: [320, 840]
+      r_ankle: [326, 1090]
+      l_hip: [481, 720]
+      l_knee: [512, 840]
+      l_ankle: [506, 1090]
+
+  three_quarter:
+    label: { cs: "Po kolena", en: "Three-quarter" }
+    prompt:
+      natural: "three-quarter shot from the knees up, standing, facing the camera"
+      booru: "cowboy shot, standing, looking at viewer"
+    keypoints:
+      nose: [416, 190]
+      neck: [416, 340]
+      r_eye: [387, 160]
+      l_eye: [445, 160]
+      r_ear: [346, 175]
+      l_ear: [486, 175]
+      r_shoulder: [253, 340]
+      r_elbow: [232, 610]
+      r_wrist: [222, 840]
+      l_shoulder: [579, 340]
+      l_elbow: [600, 610]
+      l_wrist: [610, 840]
+      r_hip: [322, 801]
+      r_knee: [328, 1187]
+      l_hip: [510, 801]
+      l_knee: [504, 1187]

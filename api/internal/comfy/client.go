@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -129,12 +130,30 @@ func (c *Client) Queue(ctx context.Context, g Graph) (string, error) {
 		return "", fmt.Errorf("comfyui odmítlo graf (%d): %s", resp.StatusCode, truncate(body, 1500))
 	}
 
+	return parseQueueResponse(body)
+}
+
+// parseQueueResponse vytáhne prompt_id z odpovědi na /prompt.
+//
+// ComfyUI umí graf přijmout (200) a přitom v `node_errors` ohlásit uzly,
+// které vyřadilo — třeba kvůli chybějícímu povinnému vstupu. Render pak
+// "uspěje" bez části grafu. Takovou odpověď bereme jako chybu: tichý
+// výpadek průchodu obličeje nebo masky identity by se poznal až na obrázku.
+func parseQueueResponse(body []byte) (string, error) {
 	var out struct {
-		PromptID string `json:"prompt_id"`
-		Number   int    `json:"number"`
+		PromptID   string                     `json:"prompt_id"`
+		NodeErrors map[string]json.RawMessage `json:"node_errors"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return "", fmt.Errorf("comfyui: nečekaná odpověď na /prompt: %s", truncate(body, 300))
+	}
+	if len(out.NodeErrors) > 0 {
+		ids := make([]string, 0, len(out.NodeErrors))
+		for id := range out.NodeErrors {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		return "", fmt.Errorf("comfyui vyřadilo uzly %v: %s", ids, truncate(body, 1500))
 	}
 	if out.PromptID == "" {
 		return "", fmt.Errorf("comfyui nevrátilo prompt_id: %s", truncate(body, 300))
@@ -165,7 +184,9 @@ type ImageRef struct {
 //
 // Vrací reference na obrázky po dokončení. Kanál progress zavírá volající
 // není — zavírá ho tahle funkce při návratu.
-func (c *Client) Watch(ctx context.Context, promptID, samplerNode string, progress chan<- Progress) ([]ImageRef, error) {
+//
+// samplerNodes jsou samplery grafu v pořadí běhu (Graph.SamplerNodes).
+func (c *Client) Watch(ctx context.Context, promptID string, samplerNodes []string, progress chan<- Progress) ([]ImageRef, error) {
 	defer close(progress)
 
 	// Postup se přepočítává na jedno monotónní číslo za celý render.
@@ -248,7 +269,7 @@ func (c *Client) Watch(ctx context.Context, promptID, samplerNode string, progre
 			emit(Progress{
 				Stage:   "running",
 				Node:    d.Node,
-				Percent: mapNodeProgress(d.Node, samplerNode, d.Value/d.Max),
+				Percent: mapNodeProgress(d.Node, samplerNodes, d.Value/d.Max),
 			})
 
 		case "executing":
@@ -392,15 +413,23 @@ func (c *Client) wsURL() (string, error) {
 const preSamplerBudget = 0.20
 
 // mapNodeProgress přepočítá postup jednoho uzlu na postup celého renderu.
-func mapNodeProgress(node, samplerNode string, frac float64) float64 {
+//
+// Samplery si rozdělí zbytek po přípravě rovným dílem v pořadí, v jakém
+// běží: u celé postavy je to base render a pak průchod obličeje. Bez toho
+// by ukazatel po base renderu skočil na 100 % a druhý sampler by už
+// neměl kam růst.
+func mapNodeProgress(node string, samplers []string, frac float64) float64 {
 	if frac < 0 {
 		frac = 0
 	}
 	if frac > 1 {
 		frac = 1
 	}
-	if node == samplerNode {
-		return (preSamplerBudget + (1-preSamplerBudget)*frac) * 100
+	for i, s := range samplers {
+		if node == s {
+			share := (1 - preSamplerBudget) / float64(len(samplers))
+			return (preSamplerBudget + share*(float64(i)+frac)) * 100
+		}
 	}
 	return preSamplerBudget * frac * 100
 }

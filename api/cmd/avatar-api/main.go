@@ -24,6 +24,7 @@ import (
 	"github.com/ol1n/avatar/api/internal/comfy"
 	"github.com/ol1n/avatar/api/internal/config"
 	"github.com/ol1n/avatar/api/internal/handler"
+	"github.com/ol1n/avatar/api/internal/pose"
 	"github.com/ol1n/avatar/api/internal/preset"
 	"github.com/ol1n/avatar/api/internal/train"
 )
@@ -53,6 +54,17 @@ func run() error {
 		return err
 	}
 	slog.Info("atributová tabulka načtena", "version", table.Version, "attributes", len(table.Attributes))
+
+	poses, err := pose.Load(cfg.PosesPath())
+	if err != nil {
+		return err
+	}
+	// Křížová kontrola hned při startu: preset s neznámou pózou nebo
+	// volba atributu bez kostry by jinak spadly až při prvním renderu.
+	if err := comfy.ValidatePoses(presets.List(false), table, poses); err != nil {
+		return err
+	}
+	slog.Info("knihovna póz načtena", "poses", len(poses.Poses))
 
 	comfyClient := comfy.NewClient(cfg.ComfyURL, cfg.ComfyTimeout)
 
@@ -91,7 +103,7 @@ func run() error {
 		"steps", trainCfg.Steps, "resolution", trainCfg.Resolution,
 		"max_concurrent", trainCfg.MaxConcurrent)
 
-	api := handler.New(cfg, presets, table, comfyClient, trainCfg)
+	api := handler.New(cfg, presets, table, poses, comfyClient, trainCfg)
 
 	r := chi.NewRouter()
 	r.Use(chimw.RequestID)

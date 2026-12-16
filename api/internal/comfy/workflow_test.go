@@ -386,19 +386,20 @@ func promptByTitle(t *testing.T, g Graph, title string) string {
 
 func TestMapNodeProgressIsMonotonicAcrossNodes(t *testing.T) {
 	const sampler = SamplerNodeID
+	one := []string{sampler}
 
 	// Přípravný uzel nikdy nepřeleze vyhrazený podíl — jinak by ukazatel
 	// vyskočil na 100 % ještě před začátkem samplingu.
-	if got := mapNodeProgress("50", sampler, 1.0); got > preSamplerBudget*100+0.001 {
+	if got := mapNodeProgress("50", one, 1.0); got > preSamplerBudget*100+0.001 {
 		t.Errorf("přípravný uzel na 100 %% dal %v %%, strop je %v %%", got, preSamplerBudget*100)
 	}
 
 	// Sampling začíná tam, kde příprava skončila, ne od nuly.
-	start := mapNodeProgress(sampler, sampler, 0)
+	start := mapNodeProgress(sampler, one, 0)
 	if start < preSamplerBudget*100-0.001 {
 		t.Errorf("sampler začíná na %v %%, čekáno aspoň %v %%", start, preSamplerBudget*100)
 	}
-	if end := mapNodeProgress(sampler, sampler, 1.0); end < 99.9 {
+	if end := mapNodeProgress(sampler, one, 1.0); end < 99.9 {
 		t.Errorf("sampler na konci dal %v %%, čekáno 100 %%", end)
 	}
 
@@ -411,7 +412,7 @@ func TestMapNodeProgressIsMonotonicAcrossNodes(t *testing.T) {
 		{"50", 0.0}, {"50", 0.5}, {"50", 1.0},
 		{sampler, 0.0}, {sampler, 0.25}, {sampler, 0.5}, {sampler, 0.75}, {sampler, 1.0},
 	} {
-		got := mapNodeProgress(step.node, sampler, step.frac)
+		got := mapNodeProgress(step.node, one, step.frac)
 		if got < prev {
 			t.Fatalf("postup couvl z %v %% na %v %% (uzel %s, frac %v)", prev, got, step.node, step.frac)
 		}
@@ -420,10 +421,10 @@ func TestMapNodeProgressIsMonotonicAcrossNodes(t *testing.T) {
 }
 
 func TestMapNodeProgressClampsOutOfRange(t *testing.T) {
-	if got := mapNodeProgress(SamplerNodeID, SamplerNodeID, -0.5); got < 0 {
+	if got := mapNodeProgress(SamplerNodeID, []string{SamplerNodeID}, -0.5); got < 0 {
 		t.Errorf("záporný zlomek dal %v %%", got)
 	}
-	if got := mapNodeProgress(SamplerNodeID, SamplerNodeID, 1.7); got > 100.001 {
+	if got := mapNodeProgress(SamplerNodeID, []string{SamplerNodeID}, 1.7); got > 100.001 {
 		t.Errorf("zlomek nad 1 dal %v %%", got)
 	}
 }

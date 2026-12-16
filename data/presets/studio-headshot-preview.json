@@ -1,6 +1,6 @@
 {
   "id": "studio-headshot-preview",
-  "version": 1,
+  "version": 2,
   "category": "realistic",
   "label": { "cs": "Studiový portrét (náhled)", "en": "Studio headshot (preview)" },
   "checkpoint": "sd_xl_base_1.0",
@@ -11,7 +11,7 @@
     { "name": "$user_lora", "weight": 0.75, "optional": true }
   ],
   "prompt_template": "professional studio headshot photo of {trigger} {subject}, {attrs}, soft key light, neutral grey backdrop, {quality}",
-  "negative_template": "{nsfw_lock}, blurry, deformed, watermark, text",
+  "negative_template": "{nsfw_lock}, {attrs_neg}, blurry, deformed, watermark, text",
   "identity": { "method": "ipadapter", "weight": 0.75, "start": 0.0, "end": 0.9 },
   "controlnet": [{ "type": "depth", "weight": 0.45, "start": 0.0, "end": 0.7 }],
   "sampler": { "name": "dpmpp_sde", "scheduler": "karras", "steps": 8, "cfg": 2.0 },

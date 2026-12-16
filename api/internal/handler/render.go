@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -73,14 +74,42 @@ func (a *API) runRender(t renderTask, worker int) {
 		}
 	}
 
+	// --- kostra pózy do ComfyUI -------------------------------------------
+	// Celotělové presety berou kompozici z knihovny póz. Kostra se kreslí
+	// tady, v rozlišení presetu, a nahrává se stejně jako referenční fotka.
+	ps, err := comfy.ResolvePose(t.preset, t.rec, a.poses)
+	if err != nil {
+		fail(err)
+		return
+	}
+	var poseName string
+	if ps != nil {
+		res := t.preset.Res()
+		data, err := ps.PNG(res.Width, res.Height)
+		if err != nil {
+			fail(err)
+			return
+		}
+		// Jméno nese pózu i rozlišení: obsah je pro ně vždy stejný,
+		// takže přepis stejným souborem nevadí ani při souběhu.
+		poseName, err = a.comfy.UploadImage(ctx,
+			fmt.Sprintf("avatar_pose_%s_%dx%d.png", ps.ID, res.Width, res.Height), data)
+		if err != nil {
+			fail(err)
+			return
+		}
+	}
+
 	// --- sestavení grafu --------------------------------------------------
 	g, hashes, err := comfy.Build(comfy.BuildInput{
-		Preset:       t.preset,
-		Recipe:       t.rec,
-		Face:         t.face,
-		Table:        a.table,
-		Registry:     a.presets.Registry(),
-		RefImageName: refName,
+		Preset:        t.preset,
+		Recipe:        t.rec,
+		Face:          t.face,
+		Table:         a.table,
+		Registry:      a.presets.Registry(),
+		RefImageName:  refName,
+		Pose:          ps,
+		PoseImageName: poseName,
 	})
 	if err != nil {
 		fail(err)
@@ -117,7 +146,7 @@ func (a *API) runRender(t renderTask, worker int) {
 		}
 	}()
 
-	images, err := a.comfy.Watch(ctx, promptID, comfy.SamplerNodeID, progress)
+	images, err := a.comfy.Watch(ctx, promptID, g.SamplerNodes(), progress)
 	if err != nil {
 		fail(err)
 		return
