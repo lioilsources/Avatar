@@ -1,19 +1,37 @@
-.PHONY: run build test lint workflows tunnel deploy-scripts clean
+.PHONY: run run-api run-worker build docker test lint workflows tunnel deploy-scripts clean
 
 # Vývoj proti ComfyUI na DGX Sparku přes SSH tunel:
 #   make tunnel   (v jednom terminálu)
-#   make run      (v druhém)
+#   make run      (v druhém) — režim local: API i worker v jednom procesu
+#
+# Produkční tvar lokálně (API bez GPU + samostatný worker přes broker):
+#   make run-api     (v jednom terminálu)
+#   make run-worker  (v druhém; bere lease přes sparkctl a otevírá si tunel sám)
 
 AVATAR_DATA_DIR    ?= ../data
 AVATAR_STORAGE_DIR ?= ./storage
 AVATAR_COMFY_URL   ?= http://127.0.0.1:18188
 SPARK              ?= spark
+DEV_WORKER_TOKEN   ?= dev-worker-token
 
 run:
+	AVATAR_MODE=local \
 	AVATAR_DATA_DIR=$(AVATAR_DATA_DIR) \
 	AVATAR_STORAGE_DIR=$(AVATAR_STORAGE_DIR) \
 	AVATAR_COMFY_URL=$(AVATAR_COMFY_URL) \
 	AVATAR_TRAIN_SSH_HOST=$(SPARK) \
+	go run ./cmd/avatar-api
+
+run-api:
+	AVATAR_MODE=api WORKER_TOKEN=$(DEV_WORKER_TOKEN) \
+	AVATAR_DATA_DIR=$(AVATAR_DATA_DIR) \
+	AVATAR_STORAGE_DIR=$(AVATAR_STORAGE_DIR) \
+	go run ./cmd/avatar-api
+
+run-worker:
+	AVATAR_MODE=worker WORKER_TOKEN=$(DEV_WORKER_TOKEN) \
+	AVATAR_API_URL=http://127.0.0.1:8092 \
+	AVATAR_SPARK_HOST=$(SPARK) \
 	go run ./cmd/avatar-api
 
 # Tunel na ComfyUI, který běží host-native na sparku (:8188).
@@ -27,6 +45,10 @@ deploy-scripts:
 
 build:
 	CGO_ENABLED=0 go build -o bin/avatar-api ./cmd/avatar-api
+
+# Image pro JODU (kontext je kořen repa kvůli data/).
+docker:
+	docker build -f Dockerfile -t avatar-api:latest ..
 
 test:
 	go test ./...

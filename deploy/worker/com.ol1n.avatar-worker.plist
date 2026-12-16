@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Šablona: deploy.sh worker dosadí __DIR__ a __HOME__ a nainstaluje ji
+     do ~/Library/LaunchAgents. Ručně: viz README, sekce Nasazení. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.ol1n.avatar-worker</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>__DIR__/run-worker.sh</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<!-- sparkctl je v ~/.local/bin, ssh a cloudflared v systému / Homebrew. -->
+		<key>PATH</key>
+		<string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>__DIR__/worker.log</string>
+	<key>StandardErrorPath</key>
+	<string>__DIR__/worker.log</string>
+</dict>
+</plist>

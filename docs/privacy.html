@@ -38,14 +38,29 @@
     a vygenerované obrázky. Model tváře je biometrický údaj.</li>
     <li><strong>Zvolené nastavení vzhledu</strong> (styl, vlasy, oblečení…) jako recept, aby šel
     obrázek vytvořit znovu.</li>
+    <li><strong>Anonymní identifikátor zařízení</strong>, který appka dostane při prvním spuštění
+    a drží v zabezpečeném úložišti telefonu. Neobsahuje jméno ani kontakt; slouží jen k tomu,
+    aby vaše data viděla jen vaše appka.</li>
+    <li><strong>Záznam souhlasu</strong> (verze textu, potvrzení 18+ a vlastního obličeje, čas).</li>
   </ul>
 
   <h2>K čemu a kde</h2>
   <p>Údaje slouží jen k vytvoření vašich obrázků. Zpracovávají se na serverech, které autor
-  sám provozuje, ne u cloudových AI služeb. Fotky nepoužíváme k trénování obecných modelů.</p>
+  sám provozuje, ne u cloudových AI služeb. Spojení k serveru vede šifrovaně přes síť
+  Cloudflare. Fotky nepoužíváme k trénování obecných modelů.</p>
+
+  <h2>Jak dlouho data držíme</h2>
+  <ul>
+    <li>Zdrojové fotky smažeme hned, jak se z nich natrénuje model tváře (nebo trénink
+    selže). Zůstane jen jedna referenční fotka, bez které by nešly vytvořit další obrázky.
+    Fotky, ze kterých se model netrénoval, mažeme po 7 dnech.</li>
+    <li>Vytvořené obrázky mažeme po 30 dnech.</li>
+    <li>Model tváře, referenční fotku a recepty držíme, dokud je nesmažete.</li>
+  </ul>
 
   <h2>Smazání</h2>
-  <p>Na žádost smažeme fotky i všechno, co z nich vzniklo, včetně modelu tváře. Napište na
+  <p>V appce zvolte v menu <strong>Smazat moje data</strong>: smaže fotky i všechno, co z nich
+  vzniklo, včetně modelu tváře, a to na všech našich serverech. Můžete nám také napsat na
   adresu níže.</p>
 
   <h2>Jen vlastní obličej</h2>
@@ -81,15 +96,30 @@
     the likeness, and the generated images. The face model is biometric data.</li>
     <li><strong>Your look settings</strong> (style, hair, outfit…) as a recipe, so an image can be
     created again.</li>
+    <li><strong>An anonymous device identifier</strong> the app receives on first use and keeps in
+    the phone's secure storage. It holds no name or contact; it only makes sure your data is
+    visible to your app alone.</li>
+    <li><strong>A consent record</strong> (text version, confirmation of 18+ and own face, time).</li>
   </ul>
 
   <h2>Why and where</h2>
   <p>The data is used only to create your images. It is processed on servers the developer
-  runs himself, not by cloud AI services. Photos are not used to train general models.</p>
+  runs himself, not by cloud AI services. The connection to the server is encrypted and
+  passes through Cloudflare's network. Photos are not used to train general models.</p>
+
+  <h2>How long we keep data</h2>
+  <ul>
+    <li>Source photos are deleted as soon as the face model has been trained from them (or
+    training fails). Only one reference photo stays, without which no further images could be
+    created. Photos that were never used for training are deleted after 7 days.</li>
+    <li>Generated images are deleted after 30 days.</li>
+    <li>The face model, the reference photo and recipes are kept until you delete them.</li>
+  </ul>
 
   <h2>Deletion</h2>
-  <p>On request we delete the photos and everything made from them, including the face
-  model. Write to the address below.</p>
+  <p>In the app, choose <strong>Smazat moje data</strong> (Delete my data) in the menu: it deletes
+  the photos and everything made from them, including the face model, on all our servers.
+  You can also write to the address below.</p>
 
   <h2>Your own face only</h2>
   <p>Upload only your own photos, or photos of people who agree to it. The app does not

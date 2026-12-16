@@ -9,6 +9,7 @@ import '../models/preset.dart';
 import '../models/render_job.dart';
 import '../services/api_client.dart';
 import '../services/quality_gate.dart';
+import 'consent_screen.dart';
 import 'look_screen.dart';
 import 'result_screen.dart';
 
@@ -43,6 +44,10 @@ class _UploadScreenState extends State<UploadScreen> {
 
   AttributeCatalog? _catalog;
   Look _look = Look();
+
+  /// Identita nahraná z aktuálního výběru fotek. Dokud se výběr nezmění,
+  /// další render ji použije znovu — server má limit identit na zařízení.
+  String? _faceId;
 
   @override
   void initState() {
@@ -118,11 +123,41 @@ class _UploadScreenState extends State<UploadScreen> {
       // vůbec neopustí (§3.1).
       final q = QualityGate.check(bytes);
       if (!mounted) return;
-      setState(() => _photos.add(_Photo(x.name, bytes, q)));
+      setState(() {
+        _photos.add(_Photo(x.name, bytes, q));
+        _faceId = null;
+      });
     }
 
     if (!mounted) return;
     setState(() => _busy = false);
+  }
+
+  /// Ukáže obrazovku souhlasu, pokud ho uživatel ještě nedal.
+  /// Vrací false, když uživatel nesouhlasil.
+  Future<bool> _ensureConsent({bool force = false}) async {
+    if (!force && await widget.api.hasConsent()) return true;
+    if (!mounted) return false;
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const ConsentScreen()),
+    );
+    if (ok != true) return false;
+    await widget.api.recordConsent();
+    return true;
+  }
+
+  Future<String?> _uploadFace() async {
+    if (!await _ensureConsent()) return null;
+    final usable = _photos.where((p) => p.ok).toList();
+    final photos = usable.map((p) => (name: p.name, bytes: p.bytes)).toList();
+    try {
+      return await widget.api.createFace(photos);
+    } on ApiException catch (e) {
+      // Server o souhlasu neví (např. nové zařízení po obnově serveru).
+      if (e.statusCode != 403) rethrow;
+      if (!await _ensureConsent(force: true)) return null;
+      return widget.api.createFace(photos);
+    }
   }
 
   Future<void> _generate() async {
@@ -135,18 +170,20 @@ class _UploadScreenState extends State<UploadScreen> {
     });
 
     try {
-      final usable = _photos.where((p) => p.ok).toList();
-      final faceId = await widget.api.createFace(
-        usable.map((p) => (name: p.name, bytes: p.bytes)).toList(),
-      );
+      var faceId = _faceId;
+      if (faceId == null) {
+        faceId = await _uploadFace();
+        if (faceId == null) return;
+        _faceId = faceId;
 
-      // Trénink LoRA se pouští hned, ale na pozadí a bez čekání (§9.1 krok 3).
-      // Když selže, uživatel to nepozná — appka jede dál na instant tracku.
-      unawaited(widget.api.startTraining(faceId).catchError((Object e) {
-        debugPrint('trénink se nepodařilo spustit, jedeme na instant tracku: $e');
-        return const TrainStatus(
-          faceId: '', faceVersion: 1, state: TrainState.failed);
-      }));
+        // Trénink LoRA se pouští hned, ale na pozadí a bez čekání (§9.1 krok 3).
+        // Když selže, uživatel to nepozná — appka jede dál na instant tracku.
+        unawaited(widget.api.startTraining(faceId).catchError((Object e) {
+          debugPrint('trénink se nepodařilo spustit, jedeme na instant tracku: $e');
+          return const TrainStatus(
+            faceId: '', faceVersion: 1, state: TrainState.failed);
+        }));
+      }
 
       final job = await widget.api.createRender(
         faceId: faceId,
@@ -169,13 +206,69 @@ class _UploadScreenState extends State<UploadScreen> {
     }
   }
 
+  /// „Smazat moje data“: smaže na serveru všechny identity zařízení
+  /// včetně výsledků a modelu podoby (LoRA).
+  Future<void> _deleteMyData() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Smazat moje data?'),
+        content: const Text('Smaže na serveru nahrané fotky, vytvořené obrázky '
+            'i model tvé podoby. Nejde to vrátit.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Zrušit'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Smazat'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final n = await widget.api.deleteAllFaces();
+      if (!mounted) return;
+      setState(() {
+        _faceId = null;
+        _photos.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(n == 0 ? 'Na serveru nic nemáš.' : 'Data smazána.'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Mazání selhalo: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final usable = _photos.where((p) => p.ok).length;
     final canGenerate = usable > 0 && _selected != null && !_busy;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Avatar Studio')),
+      appBar: AppBar(
+        title: const Text('Avatar Studio'),
+        actions: [
+          PopupMenuButton<String>(
+            key: const Key('menu'),
+            enabled: !_busy,
+            onSelected: (v) {
+              if (v == 'delete') _deleteMyData();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'delete', child: Text('Smazat moje data')),
+            ],
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -190,7 +283,10 @@ class _UploadScreenState extends State<UploadScreen> {
           _PhotoGrid(
             photos: _photos,
             onAdd: _photos.length < _maxPhotos && !_busy ? _pick : null,
-            onRemove: (i) => setState(() => _photos.removeAt(i)),
+            onRemove: (i) => setState(() {
+              _photos.removeAt(i);
+              _faceId = null;
+            }),
           ),
 
           for (final (i, p) in _photos.indexed)

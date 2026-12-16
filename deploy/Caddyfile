@@ -1,0 +1,42 @@
+# TLS končí v Cloudflare; tunel mluví s Caddy čistým HTTP.
+{
+	admin off
+	auto_https off
+}
+
+http://avatar-api.ol1n.com {
+	# Upload identity: až 5 fotek po 12 MB (API má stejný strop).
+	@faces path /v1/faces
+	request_body @faces {
+		max_size 61MiB
+	}
+
+	# Výsledek renderu od workeru (PNG).
+	@results path /worker/v1/jobs/*/result
+	request_body @results {
+		max_size 33MiB
+	}
+
+	# Všechno ostatní jsou malé JSON požadavky.
+	@small not path /v1/faces /worker/v1/jobs/*/result
+	request_body @small {
+		max_size 1MiB
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
+	# Bez encode: SSE (/v1/renders/{id}/events) se nesmí bufferovat.
+	reverse_proxy avatar-api:8092 {
+		header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+		flush_interval -1
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

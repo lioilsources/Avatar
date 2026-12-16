@@ -8,24 +8,46 @@ import (
 	"time"
 )
 
-// Config je konfigurace avatar-api. Všechno přes env, žádný config soubor —
-// stejný pattern jako gen-queue v AiStacku.
+// Mode určuje, co binárka dělá.
+type Mode string
+
+const (
+	// ModeLocal je vývoj na jednom stroji: API a worker v jednom procesu,
+	// ComfyUI přímo na AVATAR_COMFY_URL (typicky přes `make tunnel`).
+	ModeLocal Mode = "local"
+	// ModeAPI je produkční API (JODA): fronta, data, žádné GPU.
+	ModeAPI Mode = "api"
+	// ModeWorker bere joby z API a počítá je na GPU stroji přes lease brokeru.
+	ModeWorker Mode = "worker"
+)
+
+// ParseMode přečte AVATAR_MODE. Prázdné = local, aby `make run` fungoval jako dřív.
+func ParseMode(s string) (Mode, error) {
+	switch Mode(s) {
+	case "", ModeLocal:
+		return ModeLocal, nil
+	case ModeAPI, ModeWorker:
+		return Mode(s), nil
+	}
+	return "", fmt.Errorf("neznámý AVATAR_MODE %q (api|worker|local)", s)
+}
+
+// Config je konfigurace API (režimy api a local). Všechno přes env,
+// žádný config soubor — stejný pattern jako gen-queue v AiStacku.
 type Config struct {
+	Mode       Mode
 	ListenAddr string
 
 	// DataDir obsahuje presets/, attributes.yaml a licenses.yaml.
 	DataDir string
 	// StorageDir drží nahrané fotky a vyrenderované výsledky.
 	StorageDir string
+	// DBPath je SQLite databáze. Výchozí je uvnitř StorageDir.
+	DBPath string
 
+	// ComfyURL a ComfyTimeout používá jen režim local (vestavěný worker).
 	ComfyURL     string
 	ComfyTimeout time.Duration
-
-	// RenderWorkers omezuje souběžné rendery. ComfyUI má jednu GPU
-	// a jednu frontu — víc než pár souběžných jobů jen zvýší latenci.
-	RenderWorkers int
-
-	JobTTL time.Duration
 
 	// MaxUploadBytes je strop na jednu fotku.
 	MaxUploadBytes int64
@@ -36,21 +58,57 @@ type Config struct {
 	PublicBaseURL string
 
 	CORSOrigins []string
+
+	// WorkerToken chrání /worker/v1. V režimu api je povinný.
+	WorkerToken string
+	// AdminToken chrání /admin/v1. Prázdný = admin endpointy vypnuté.
+	AdminToken string
+
+	// JobLease je doba, po které se job bez heartbeatu vrátí do fronty.
+	JobLease time.Duration
+	// MaxAttempts je strop pokusů na jeden job.
+	MaxAttempts int
+
+	// Limity na zařízení.
+	MaxFacesPerDevice int
+	RendersPerDay     int
+	TrainingsPerDay   int
+	DeviceRegsPerHour int
+	RenderRetention   time.Duration
+	PhotoRetention    time.Duration
+	SweepInterval     time.Duration
+	MaxResultBytes    int64
 }
 
-func Load() (*Config, error) {
+func Load(mode Mode) (*Config, error) {
 	c := &Config{
-		ListenAddr:     envStr("AVATAR_LISTEN_ADDR", ":8092"),
-		DataDir:        envStr("AVATAR_DATA_DIR", "../data"),
-		StorageDir:     envStr("AVATAR_STORAGE_DIR", "./storage"),
-		ComfyURL:       envStr("AVATAR_COMFY_URL", "http://127.0.0.1:8188"),
-		ComfyTimeout:   time.Duration(envInt("AVATAR_COMFY_TIMEOUT_SECONDS", 300)) * time.Second,
-		RenderWorkers:  envInt("AVATAR_RENDER_WORKERS", 2),
-		JobTTL:         time.Duration(envInt("AVATAR_JOB_TTL_SECONDS", 3600)) * time.Second,
-		MaxUploadBytes: int64(envInt("AVATAR_MAX_UPLOAD_MB", 12)) * 1024 * 1024,
-		MaxPhotos:      envInt("AVATAR_MAX_PHOTOS", 5),
-		PublicBaseURL:  envStr("AVATAR_PUBLIC_BASE_URL", "http://127.0.0.1:8092"),
-		CORSOrigins:    []string{envStr("AVATAR_CORS_ORIGIN", "*")},
+		Mode:              mode,
+		ListenAddr:        envStr("AVATAR_LISTEN_ADDR", ":8092"),
+		DataDir:           envStr("AVATAR_DATA_DIR", "../data"),
+		StorageDir:        envStr("AVATAR_STORAGE_DIR", "./storage"),
+		DBPath:            os.Getenv("AVATAR_DB_PATH"),
+		ComfyURL:          envStr("AVATAR_COMFY_URL", "http://127.0.0.1:8188"),
+		ComfyTimeout:      time.Duration(envInt("AVATAR_COMFY_TIMEOUT_SECONDS", 300)) * time.Second,
+		MaxUploadBytes:    int64(envInt("AVATAR_MAX_UPLOAD_MB", 12)) * 1024 * 1024,
+		MaxPhotos:         envInt("AVATAR_MAX_PHOTOS", 5),
+		PublicBaseURL:     envStr("AVATAR_PUBLIC_BASE_URL", "http://127.0.0.1:8092"),
+		CORSOrigins:       []string{envStr("AVATAR_CORS_ORIGIN", "*")},
+		WorkerToken:       os.Getenv("WORKER_TOKEN"),
+		AdminToken:        os.Getenv("ADMIN_TOKEN"),
+		JobLease:          time.Duration(envInt("AVATAR_JOB_LEASE_SECONDS", 300)) * time.Second,
+		MaxAttempts:       envInt("AVATAR_JOB_MAX_ATTEMPTS", 3),
+		MaxFacesPerDevice: envInt("AVATAR_MAX_FACES_PER_DEVICE", 3),
+		RendersPerDay:     envInt("AVATAR_RENDERS_PER_DAY", 60),
+		TrainingsPerDay:   envInt("AVATAR_TRAININGS_PER_DAY", 2),
+		DeviceRegsPerHour: envInt("AVATAR_DEVICE_REGS_PER_HOUR", 10),
+		RenderRetention:   time.Duration(envInt("AVATAR_RENDER_RETENTION_DAYS", 30)) * 24 * time.Hour,
+		PhotoRetention:    time.Duration(envInt("AVATAR_PHOTO_RETENTION_DAYS", 7)) * 24 * time.Hour,
+		SweepInterval:     time.Duration(envInt("AVATAR_SWEEP_SECONDS", 60)) * time.Second,
+		MaxResultBytes:    int64(envInt("AVATAR_MAX_RESULT_MB", 32)) * 1024 * 1024,
+	}
+
+	if c.Mode == ModeAPI && c.WorkerToken == "" {
+		return nil, fmt.Errorf("režim api potřebuje WORKER_TOKEN")
 	}
 
 	abs, err := filepath.Abs(c.DataDir)
@@ -64,12 +122,14 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	c.StorageDir = abs
-
-	if err := os.MkdirAll(filepath.Join(c.StorageDir, "faces"), 0o755); err != nil {
-		return nil, err
+	if c.DBPath == "" {
+		c.DBPath = filepath.Join(c.StorageDir, "avatar.db")
 	}
-	if err := os.MkdirAll(filepath.Join(c.StorageDir, "renders"), 0o755); err != nil {
-		return nil, err
+
+	for _, d := range []string{c.FacesDir(), c.RendersDir(), filepath.Dir(c.DBPath)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, fmt.Errorf("adresář %s: %w", d, err)
+		}
 	}
 
 	// Chybějící datové soubory jsou chyba konfigurace, ne runtime —
@@ -105,3 +165,7 @@ func envInt(key string, def int) int {
 	}
 	return def
 }
+
+// EnvStr a EnvInt jsou exportované pro konfiguraci workeru.
+func EnvStr(key, def string) string  { return envStr(key, def) }
+func EnvInt(key string, def int) int { return envInt(key, def) }
