@@ -7,5 +7,6 @@
     "photos",
     "face"
   ],
-  "_note": "distctl forms odvodí odpovědi z profilu podle shared/stores/formulare.md. data_collected: appka nahrává vybrané fotky na server autora (render) a trénuje z nich model tváře (LoRA, biometrický údaj). Další odchylky jen se souhlasem Olina."
+  "_note": "distctl forms odvodí odpovědi z profilu podle shared/stores/formulare.md. data_collected: appka nahrává vybrané fotky na server autora (render) a trénuje z nich model tváře (LoRA, biometrický údaj). Další odchylky jen se souhlasem Olina. min_age 18: rozhodnutí Olina 16. 12. 2026 (fotky obličeje, biometrický údaj).",
+  "min_age": 18
 }
