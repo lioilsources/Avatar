@@ -9,8 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"sort"
-	"sync"
 	"time"
 
 	"github.com/ol1n/avatar/api/internal/attrs"
@@ -75,63 +73,4 @@ func (r *Recipe) Fingerprint() string {
 	})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16])
-}
-
-// Store je in-memory úložiště receptů.
-// Ve Fázi 3 ho nahradí Postgres s JSONB sloupcem (§8.3).
-type Store struct {
-	mu     sync.RWMutex
-	byID   map[string]*Recipe
-	byFace map[string][]string // face_id → seznam recipe_id v pořadí vzniku
-}
-
-func NewStore() *Store {
-	return &Store{
-		byID:   map[string]*Recipe{},
-		byFace: map[string][]string{},
-	}
-}
-
-func (s *Store) Put(r *Recipe) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, exists := s.byID[r.ID]; !exists {
-		s.byFace[r.FaceID] = append(s.byFace[r.FaceID], r.ID)
-	}
-	s.byID[r.ID] = r
-}
-
-func (s *Store) Get(id string) (*Recipe, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	r, ok := s.byID[id]
-	return r, ok
-}
-
-// ListByFace vrátí recepty jedné identity, nejnovější první.
-// Tohle je ta historie miniatur v editoru (§9.2).
-func (s *Store) ListByFace(faceID string) []*Recipe {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	ids := s.byFace[faceID]
-	out := make([]*Recipe, 0, len(ids))
-	for _, id := range ids {
-		if r, ok := s.byID[id]; ok {
-			out = append(out, r)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
-	return out
-}
-
-// DeleteByFace smaže všechny recepty identity — součást mazání účtu (§12).
-func (s *Store) DeleteByFace(faceID string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ids := s.byFace[faceID]
-	for _, id := range ids {
-		delete(s.byID, id)
-	}
-	delete(s.byFace, faceID)
-	return len(ids)
 }

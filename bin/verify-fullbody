@@ -50,6 +50,9 @@ CASES = [
 
 RENDER_TIMEOUT = 900
 
+# Token zařízení: API chce Bearer na všem kromě katalogu a /health.
+AUTH = {}
+
 
 def log(msg):
     print(f"[verify] {msg}", flush=True)
@@ -57,8 +60,10 @@ def log(msg):
 
 def http_json(method, url, body=None, timeout=30):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json"} if data else {})
+    headers = dict(AUTH)
+    if data:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
@@ -95,7 +100,7 @@ def upload_faces(api, paths):
         body += open(p, "rb").read() + b"\r\n"
     body += f"--{boundary}--\r\n".encode()
     req = urllib.request.Request(api + "/v1/faces", data=body, method="POST",
-                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+                                 headers={**AUTH, "Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)["face_id"]
 
@@ -121,7 +126,8 @@ def render(api, preset, attrs, seed, face_id, dest):
     entry["seconds"] = round(time.monotonic() - started, 1)
     if st["status"] == "error":
         return {**entry, "ok": False, "error": st.get("error")}
-    with urllib.request.urlopen(f"{api}/v1/renders/{job['job_id']}/result", timeout=60) as r:
+    req = urllib.request.Request(f"{api}/v1/renders/{job['job_id']}/result", headers=AUTH)
+    with urllib.request.urlopen(req, timeout=60) as r:
         open(dest, "wb").write(r.read())
     return {**entry, "ok": True}
 
@@ -198,7 +204,9 @@ def main():
                "AVATAR_DATA_DIR": os.path.join(ROOT, "data"),
                "AVATAR_STORAGE_DIR": os.path.join(args.out, "storage"),
                "AVATAR_COMFY_URL": args.comfy,
-               "AVATAR_RENDER_WORKERS": "1"}
+               "AVATAR_MODE": "local",
+               # Sada má víc renderů než výchozí denní limit zařízení.
+               "AVATAR_RENDERS_PER_DAY": "1000"}
         api_log = open(os.path.join(args.out, "api.log"), "a")
         children.append(subprocess.Popen([os.path.join(ROOT, "api", "bin", "avatar-api")],
                                          env=env, stdout=api_log, stderr=subprocess.STDOUT))
@@ -209,6 +217,11 @@ def main():
             except Exception:  # noqa: BLE001
                 return False
         wait_for(healthy, 60, "API /health")
+
+        # Zařízení a souhlas (jinak API upload odmítne).
+        token = http_json("POST", api + "/v1/devices")["device_token"]
+        AUTH["Authorization"] = f"Bearer {token}"
+        http_json("POST", api + "/v1/consents", {"version": "verify", "adult": True, "own_face": True})
 
         # 4. Selfie.
         selfies, synthetic = list(args.selfie), not args.selfie
