@@ -1,0 +1,31 @@
+# Release via the reusable golden workflows in lioilsources/Distribution, pinned to @v1.
+# distctl new filled in the inputs. Secrets come from this repo (distctl secrets sync);
+# build-time --dart-define values from the repo variable DART_DEFINES ("KEY=value KEY2=value").
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    uses: lioilsources/Distribution/.github/workflows/release-ios.yml@v1
+    with:
+      app_dir: 'app'
+      app_name: AvatarStudio
+      bundle_id: com.ol1n.avatarStudio
+      dart_defines: ${{ vars.DART_DEFINES }}
+    secrets: inherit
+  android:
+    uses: lioilsources/Distribution/.github/workflows/release-android.yml@v1
+    with:
+      app_dir: 'app'
+      app_name: AvatarStudio
+      bundle_id: com.ol1n.avatarStudio
+      dart_defines: ${{ vars.DART_DEFINES }}
+    secrets: inherit

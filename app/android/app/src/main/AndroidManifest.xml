@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Fotky se posílají na API (render, trénink LoRA). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="avatar_studio"
+        android:label="Avatar Studio"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
