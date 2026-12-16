@@ -4,10 +4,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../models/attribute.dart';
 import '../models/preset.dart';
 import '../models/render_job.dart';
 import '../services/api_client.dart';
 import '../services/quality_gate.dart';
+import 'look_screen.dart';
 import 'result_screen.dart';
 
 /// Jedna vybraná fotka i s výsledkem quality gate.
@@ -39,10 +41,49 @@ class _UploadScreenState extends State<UploadScreen> {
   bool _busy = false;
   String? _error;
 
+  AttributeCatalog? _catalog;
+  Look _look = Look();
+
   @override
   void initState() {
     super.initState();
     _loadPresets();
+    _loadAttributes();
+  }
+
+  /// Tabulka atributů je volitelná: když se nenačte, appka funguje dál,
+  /// jen bez editoru vzhledu.
+  Future<void> _loadAttributes() async {
+    try {
+      final catalog = await widget.api.getAttributes();
+      if (!mounted) return;
+      setState(() => _catalog = catalog);
+    } catch (e) {
+      debugPrint('atributy se nenačetly, editor vzhledu nebude: $e');
+    }
+  }
+
+  void _selectPreset(Preset p) {
+    setState(() {
+      _selected = p;
+      // Jiný styl umí jinou sadu atributů; co neumí, server by odmítl.
+      _look.retainSupported(p);
+    });
+  }
+
+  Future<void> _editLook() async {
+    final catalog = _catalog;
+    final preset = _selected;
+    if (catalog == null || preset == null) return;
+
+    final result = await Navigator.of(context).push<Look>(
+      MaterialPageRoute(
+        builder: (_) =>
+            LookScreen(catalog: catalog, preset: preset, initial: _look),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _look = result);
   }
 
   Future<void> _loadPresets() async {
@@ -107,7 +148,11 @@ class _UploadScreenState extends State<UploadScreen> {
           faceId: '', faceVersion: 1, state: TrainState.failed);
       }));
 
-      final job = await widget.api.createRender(faceId: faceId, presetId: preset.id);
+      final job = await widget.api.createRender(
+        faceId: faceId,
+        presetId: preset.id,
+        attrs: _look.toJson(),
+      );
 
       if (!mounted) return;
       await Navigator.of(context).push(
@@ -167,10 +212,27 @@ class _UploadScreenState extends State<UploadScreen> {
                   ChoiceChip(
                     label: Text(p.displayName),
                     selected: _selected?.id == p.id,
-                    onSelected: (_) => setState(() => _selected = p),
+                    onSelected: (_) => _selectPreset(p),
                   ),
               ],
             ),
+
+          if (_catalog != null &&
+              _selected != null &&
+              _selected!.supportsAttrs.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _editLook,
+              icon: const Icon(Icons.tune),
+              label: Text(
+                _look.isEmpty
+                    ? (_selected!.isFullBody
+                        ? 'Postava, oblečení a vzhled'
+                        : 'Upravit vzhled')
+                    : 'Vzhled: ${_look.countLabel}',
+              ),
+            ),
+          ],
 
           if (_error != null) ...[
             const SizedBox(height: 16),

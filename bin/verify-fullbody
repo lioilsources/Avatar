@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Vyrenderuje sadu kombinací celé postavy a dá je vedle sebe do index.html.
+
+Spouští se, až je ComfyUI na GPU stroji dostupné — přes broker:
+  sparkctl exec avatar comfyui 45 20 "avatar: ověření celé postavy" -- \\
+      bin/verify-fullbody --selfie <fotka>
+
+Postup: ověří ComfyUI (případně si otevře vlastní ssh tunel), zkontroluje
+grafy proti /object_info, sestaví a spustí API, nahraje selfie a rendery
+pouští jeden po druhém. Hotové obrázky přeskočí, takže jde navázat.
+
+Výstup (default run/verify-fullbody/) obsahuje tvář skutečného člověka:
+necommitovat, neposílat do žádné vnější služby.
+"""
+import argparse
+import html
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Sada z Prompts/fullbody-dokonceni.md, K2.
+CASES = [
+    ("01-preview", "fullbody-studio-preview", {}),
+    ("02-studio", "fullbody-studio", {}),
+    ("03-gown", "fullbody-studio", {
+        "gender": "woman", "age": "thirties", "build": "curvy", "outfit": "evening_gown",
+        "outfit_material": "silk", "footwear": "heels", "earrings": "hoops",
+        "jewelry_metal": "gold", "pose": "hand_on_hip"}),
+    ("04-ethnicity", "fullbody-studio", {"ethnicity": "east_asian", "hair_style": "bob", "hair_color": "black"}),
+    ("05-sitting", "fullbody-studio", {"pose": "sitting", "outfit": "business"}),
+    ("06-three-quarter", "fullbody-studio", {"pose": "three_quarter", "outfit": "leather", "glasses": "sunglasses"}),
+    ("07-street", "fullbody-studio", {
+        "pose": "walking", "outfit": "streetwear", "footwear": "sneakers", "hair_style": "buzz",
+        "piercings": ["nose", "septum"], "tattoos": "sleeve"}),
+    ("08-anime", "fullbody-anime", {}),
+    ("09-anime-attrs", "fullbody-anime", {
+        "gender": "woman", "age": "forties", "hair_style": "long_wavy", "hair_color": "platinum",
+        "skin_tone": 0.9, "outfit": "gothic"}),
+    ("10-headshot", "studio-headshot", {"hair_color": "red", "eye_color": "green", "makeup": "glam", "earrings": "drop"}),
+]
+
+RENDER_TIMEOUT = 900
+
+
+def log(msg):
+    print(f"[verify] {msg}", flush=True)
+
+
+def http_json(method, url, body=None, timeout=30):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Content-Type": "application/json"} if data else {})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def reachable(url):
+    try:
+        urllib.request.urlopen(url.rstrip("/") + "/system_stats", timeout=5).close()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_for(pred, timeout, what):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred():
+            return
+        time.sleep(1)
+    raise RuntimeError(f"{what}: nedočkal jsem se za {timeout} s")
+
+
+def upload_faces(api, paths):
+    boundary = uuid.uuid4().hex
+    body = b""
+    for p in paths:
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"photos\"; "
+                 f"filename=\"{os.path.basename(p)}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+        body += open(p, "rb").read() + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
+    req = urllib.request.Request(api + "/v1/faces", data=body, method="POST",
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)["face_id"]
+
+
+def render(api, preset, attrs, seed, face_id, dest):
+    """Vyrenderuje jeden obrázek do dest. Vrací záznam do souhrnu."""
+    body = {"preset_id": preset, "attrs": attrs, "seed": seed}
+    if face_id:
+        body["face_id"] = face_id
+    started = time.monotonic()
+    try:
+        job = http_json("POST", api + "/v1/renders", body)
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "error": f"HTTP {e.code}: {e.read().decode(errors='replace')}"}
+    entry = {"identity_warning": job.get("identity_warning"), "degraded_attrs": job.get("degraded_attrs", [])}
+    while True:
+        st = http_json("GET", f"{api}/v1/renders/{job['job_id']}")
+        if st.get("status") in ("done", "error"):
+            break
+        if time.monotonic() - started > RENDER_TIMEOUT:
+            return {**entry, "ok": False, "error": "timeout"}
+        time.sleep(2)
+    entry["seconds"] = round(time.monotonic() - started, 1)
+    if st["status"] == "error":
+        return {**entry, "ok": False, "error": st.get("error")}
+    with urllib.request.urlopen(f"{api}/v1/renders/{job['job_id']}/result", timeout=60) as r:
+        open(dest, "wb").write(r.read())
+    return {**entry, "ok": True}
+
+
+def write_index(out, summary):
+    rows = []
+    for c in summary["cases"]:
+        img = f'<img src="{html.escape(c["file"])}">' if c.get("ok") else f'<pre>{html.escape(str(c.get("error")))}</pre>'
+        meta = html.escape(json.dumps(c["attrs"], ensure_ascii=False))
+        extra = ""
+        if c.get("identity_warning"):
+            extra += f'<p class="w">{html.escape(c["identity_warning"])}</p>'
+        if c.get("degraded_attrs"):
+            extra += f'<p>jen přes prompt: {html.escape(", ".join(c["degraded_attrs"]))}</p>'
+        rows.append(f'<figure>{img}<figcaption><b>{html.escape(c["id"])}</b> · {html.escape(c["preset"])}'
+                    f' · {c.get("seconds", "–")} s<br><code>{meta}</code>{extra}</figcaption></figure>')
+    note = "syntetická selfie (bez skutečné fotky)" if summary["synthetic_selfie"] else "skutečná selfie"
+    page = f"""<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>Ověření celé postavy</title>
+<style>body{{font:14px system-ui;background:#111;color:#ddd;margin:16px}}
+main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}}
+img{{width:100%;border-radius:6px}}code{{font-size:11px;word-break:break-all}}.w{{color:#e9a}}</style>
+<h1>Ověření celé postavy</h1><p>seed {summary['seed']} · {note} · ok {summary['ok']} / {len(summary['cases'])}</p>
+<main>{''.join(rows)}</main></html>"""
+    open(os.path.join(out, "index.html"), "w").write(page)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--selfie", action="append", default=[], help="fotka obličeje (lze opakovat, max 5)")
+    ap.add_argument("--out", default=os.path.join(ROOT, "run", "verify-fullbody"))
+    ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--comfy", default=os.environ.get("AVATAR_COMFY_URL", "http://127.0.0.1:18188"))
+    ap.add_argument("--ssh-host", default=os.environ.get("SPARK", "spark"))
+    ap.add_argument("--only", help="jen případy, jejichž id obsahuje tento text")
+    args = ap.parse_args()
+
+    for s in args.selfie:
+        if not os.path.isfile(s):
+            ap.error(f"selfie {s} neexistuje")
+    os.makedirs(args.out, exist_ok=True)
+    children = []  # jen vlastní procesy, ukončují se podle PID
+
+    def cleanup(*_):
+        for p in reversed(children):
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(10)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+
+    signal.signal(signal.SIGTERM, lambda *a: (cleanup(), sys.exit(143)))
+    try:
+        # 1. ComfyUI, případně přes vlastní tunel.
+        if not reachable(args.comfy):
+            port = args.comfy.rsplit(":", 1)[-1].strip("/")
+            log(f"ComfyUI neodpovídá, otevírám tunel přes {args.ssh_host}")
+            children.append(subprocess.Popen(
+                ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-L", f"{port}:127.0.0.1:8188", args.ssh_host]))
+            wait_for(lambda: reachable(args.comfy), 30, "ComfyUI přes tunel")
+
+        # 2. Grafy proti /object_info.
+        if subprocess.call([os.path.join(ROOT, "bin", "check-workflows"), "--comfy", args.comfy]) != 0:
+            log("grafy nesedí na ComfyUI, končím")
+            return 1
+
+        # 3. API: vlastní binárka (go run by nechal server žít po ukončení).
+        subprocess.check_call(["make", "-s", "build"], cwd=os.path.join(ROOT, "api"))
+        api_port = free_port()
+        api = f"http://127.0.0.1:{api_port}"
+        env = {**os.environ,
+               "AVATAR_LISTEN_ADDR": f"127.0.0.1:{api_port}",
+               "AVATAR_PUBLIC_BASE_URL": api,
+               "AVATAR_DATA_DIR": os.path.join(ROOT, "data"),
+               "AVATAR_STORAGE_DIR": os.path.join(args.out, "storage"),
+               "AVATAR_COMFY_URL": args.comfy,
+               "AVATAR_RENDER_WORKERS": "1"}
+        api_log = open(os.path.join(args.out, "api.log"), "a")
+        children.append(subprocess.Popen([os.path.join(ROOT, "api", "bin", "avatar-api")],
+                                         env=env, stdout=api_log, stderr=subprocess.STDOUT))
+
+        def healthy():
+            try:
+                return http_json("GET", api + "/health", timeout=5).get("comfyui") == "ok"
+            except Exception:  # noqa: BLE001
+                return False
+        wait_for(healthy, 60, "API /health")
+
+        # 4. Selfie.
+        selfies, synthetic = list(args.selfie), not args.selfie
+        if synthetic:
+            path = os.path.join(args.out, "00-synthetic-selfie.png")
+            if not os.path.exists(path):
+                log("bez --selfie: renderuju syntetický portrét")
+                r = render(api, "studio-headshot", {}, args.seed, None, path)
+                if not r["ok"]:
+                    log(f"syntetická selfie selhala: {r['error']}")
+                    return 1
+            selfies = [path]
+        face_id = upload_faces(api, selfies[:5])
+        log(f"identita {face_id}")
+
+        # 5. Rendery jeden po druhém.
+        summary = {"seed": args.seed, "synthetic_selfie": synthetic, "cases": []}
+        for cid, preset, attrs in CASES:
+            if args.only and args.only not in cid:
+                continue
+            fname = f"{cid}.png"
+            dest = os.path.join(args.out, fname)
+            entry = {"id": cid, "preset": preset, "attrs": attrs, "file": fname}
+            if os.path.exists(dest):
+                log(f"{cid}: hotové, přeskakuju")
+                entry.update(ok=True, skipped=True)
+            else:
+                log(f"{cid}: {preset} {json.dumps(attrs, ensure_ascii=False)}")
+                entry.update(render(api, preset, attrs, args.seed, face_id, dest))
+                log(f"{cid}: {'ok' if entry['ok'] else 'CHYBA ' + str(entry.get('error'))} {entry.get('seconds', '')} s")
+            summary["cases"].append(entry)
+
+        # 6. Souhrn.
+        summary["ok"] = sum(1 for c in summary["cases"] if c["ok"])
+        summary["failed"] = len(summary["cases"]) - summary["ok"]
+        json.dump(summary, open(os.path.join(args.out, "summary.json"), "w"), ensure_ascii=False, indent=2)
+        write_index(args.out, summary)
+        log(f"hotovo: ok {summary['ok']}, chyb {summary['failed']} → {os.path.join(args.out, 'index.html')}")
+        return 1 if summary["failed"] else 0
+    finally:
+        cleanup()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

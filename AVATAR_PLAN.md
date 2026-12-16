@@ -23,7 +23,10 @@ Každý atribut patří právě do jedné vrstvy. Vrstva určuje, jak se změna 
 |---|---|---|---|
 | **Geometrie** | rty, nos, čelist, šířka obličeje, tvar/velikost očí | landmark warp (TPS) | **před** generací, na vstupní foto |
 | **Maska** | barva očí, vlasy, dready, vousy, obočí, tón pleti | segmentace → inpaint jen dané oblasti | **po** base renderu |
-| **Prompt** | styl, nálada, materiál, světlo, prostředí | textový fragment z preset šablony | při base renderu |
+| **Prompt** | styl, nálada, materiál, světlo, prostředí; postava, oblečení, šperky | textový fragment z preset šablony | při base renderu |
+| **Control** | póza celé postavy | kostra z knihovny → openpose ControlNet | při base renderu |
+
+*Vrstva Control přibyla s celou postavou (2026-12, [`docs/postava.md`](docs/postava.md)).*
 
 **Proč to takhle:** barva očí je ~200 px. Silná identita ji při každém kroku vrátí zpátky k originálu, ať do promptu napíšeš cokoliv. Maskovaný inpaint se sníženou váhou identity v masce to vyřeší deterministicky.
 
@@ -46,6 +49,12 @@ Každý atribut patří právě do jedné vrstvy. Vrstva určuje, jak se změna 
        ↓
 [6] Post        face restore (jemně/vypnuto), color match, crop varianty, rembg
 ```
+
+Celá postava má v kroku [4] jinou větev: místo depth ControlNetu z fotky
+kostra z knihovny póz, IP-Adapter maskovaný na oblast hlavy a po base renderu
+druhý průchod obličeje (výřez hlavy podle kostry → img2img se silnější
+identitou → vlepení s prolnutím). Poloha hlavy je známá z kostry, takže
+není potřeba detektor obličeje. Podrobně [`docs/postava.md`](docs/postava.md).
 
 ### 3.1 Quality gate (na zařízení, blokuje upload)
 - rozlišení obličeje < 512 px → odmítnout
@@ -182,6 +191,13 @@ Zůstává pattern **prompt styl podle checkpointu** (booru tagy vs. přirozený
 ---
 
 ## 7. Datové modely
+
+*Dodatek 2026-12: preset má navíc volitelné `pose` (výchozí póza, síla
+a rozsah ControlNetu) a `face_detail` (průchod obličeje; vyžaduje `pose`).
+Atributová tabulka je ve verzi 2: dialekty `natural`/`booru`/`any`, negativ
+ke každé volbě, typ `multi`, `identity_scale`, váhy `guard` a `face_pass`.
+Knihovna póz je v `data/poses.yaml`. Schéma je v kódu a v
+[`docs/postava.md`](docs/postava.md); ukázky níže jsou původní návrh.*
 
 ### 7.1 Preset
 
@@ -341,6 +357,7 @@ Krok 3 nesmí blokovat nic. Když trénink selže, appka funguje dál na instant
 **Artistic**: komiks/ink, olej, akvarel, low-poly, pixel art.
 **Fantasy/Genre**: cyberpunk neon, elf, ork, dwarf, tattoo flash.
 **Anime** (`license_tier: verify`, Fáze 3): shoujo, 90s cel, modern digital.
+**Celá postava** (2026-12): `fullbody-studio` (RealVisXL), `fullbody-studio-preview`, `fullbody-anime` (Illustrious, booru tagy).
 
 Balíčky po 5–8 presetech jako sezónní IAP. Base sada zdarma.
 
@@ -377,6 +394,13 @@ Balíčky po 5–8 presetech jako sezónní IAP. Base sada zdarma.
 - [ ] Tuning pass: 30 reálných obličejů, různé etnicity, různé světlo
 - **DoD:** uživatel projde galerii, edituje, vrátí se o 5 kroků zpět, exportuje. Podobnost > 80 % na testovací sadě
 
+### Mimo pořadí — Celá postava (2026-12)
+- [x] Slovník atributů: postava, původ, věk (jen dospělí), vlasy, oči, líčení, oblečení, šperky, póza
+- [x] Knihovna póz + openpose ControlNet, maska identity na hlavu, průchod obličeje
+- [x] 3 presety, editor vzhledu v appce
+- [ ] Ověření a ladění vah na GPU (`bin/verify-fullbody`)
+- **DoD:** tvář na celé postavě poznatelně tentýž člověk ve všech 6 pózách; oblečení a postava poslouchají atributy
+
 ### Fáze 4 — Compliance a release
 - [ ] Consent gate, age detection, NSFW output klasifikátor
 - [ ] GDPR: souhlas, retence, export, mazání (**včetně smazání LoRA**)
@@ -399,6 +423,8 @@ Balíčky po 5–8 presetech jako sezónní IAP. Base sada zdarma.
 | GDPR čl. 9 — biometrický údaj | explicitní souhlas, TTL na zdrojové fotky. **Pozor: user LoRA je odvozený biometrický údaj** — musí jít smazat spolu s účtem |
 | AI Act transparence | označení syntetického obsahu, C2PA; termíny ověřit |
 | Deepfake zneužití | consent gate "jen vlastní obličej", age detection → block, žádné celebrity v marketingu. Per-user LoRA tohle riziko **zvyšuje** — hlídej upload cizích tváří |
+| Celá postava: tvář je na 832×1216 malá a IP-Adapter ji nedrží | maska identity na hlavu + druhý průchod obličeje ve výřezu; neověřeno na GPU |
+| Zneužití celé postavy (sexualizace cizí tváře) | žádné explicitní volby ani spodní prádlo/plavky, `nsfw_negative_lock` povinný v každém presetu, věk jen dospělí; výstupní NSFW klasifikátor zůstává ve Fázi 4 |
 | Bias v identity pipeline | testovací sada napříč etnicitami už ve Fázi 1, ne až před releasem |
 
 ---
@@ -406,12 +432,12 @@ Balíčky po 5–8 presetech jako sezónní IAP. Base sada zdarma.
 ## 13. Non-goals (v1)
 
 - video / animovaný avatar
-- full-body generace
 - vlastní trénink base modelů
 - sociální feed / sdílení uvnitř appky
 - FLUX v jakékoliv podobě (rozhodnuto, §5.1)
 
 *Per-user LoRA byla přesunuta z non-goals do jádra (§4.2).*
+*Celá postava byla přesunuta z non-goals 2026-12 na žádost vlastníka ([`docs/postava.md`](docs/postava.md)).*
 
 ---
 

@@ -86,6 +86,7 @@ func Load() (*Config, error) {
 func (c *Config) PresetsDir() string     { return filepath.Join(c.DataDir, "presets") }
 func (c *Config) AttributesPath() string { return filepath.Join(c.DataDir, "attributes.yaml") }
 func (c *Config) LicensesPath() string   { return filepath.Join(c.DataDir, "licenses.yaml") }
+func (c *Config) PosesPath() string      { return filepath.Join(c.DataDir, "poses.yaml") }
 func (c *Config) FacesDir() string       { return filepath.Join(c.StorageDir, "faces") }
 func (c *Config) RendersDir() string     { return filepath.Join(c.StorageDir, "renders") }
 

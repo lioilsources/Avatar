@@ -17,8 +17,17 @@ type Preset struct {
 
 	Identity   Identity     `json:"identity"`
 	ControlNet []ControlNet `json:"controlnet,omitempty"`
-	Sampler    Sampler      `json:"sampler"`
-	Resolution *Resolution  `json:"resolution,omitempty"`
+
+	// Pose zapíná celotělovou kompozici podle knihovny póz. Presety
+	// portrétů ho nemají — tam kompozici drží depth z fotky.
+	Pose *PoseSpec `json:"pose,omitempty"`
+
+	// FaceDetail zapíná druhý průchod, který dorenderuje obličej ve výřezu.
+	// U celé postavy má hlava kolem 150 px a bez něj se identita ztratí.
+	FaceDetail *FaceDetail `json:"face_detail,omitempty"`
+
+	Sampler    Sampler     `json:"sampler"`
+	Resolution *Resolution `json:"resolution,omitempty"`
 
 	SupportsAttrs    []string `json:"supports_attrs,omitempty"`
 	NSFWNegativeLock bool     `json:"nsfw_negative_lock"`
@@ -52,6 +61,40 @@ type ControlNet struct {
 	Weight float64 `json:"weight"`
 	Start  float64 `json:"start"`
 	End    float64 `json:"end"`
+}
+
+// PoseSpec říká, jak silně drží kompozici kostra z data/poses.yaml.
+type PoseSpec struct {
+	// Default je póza, když ji recept nezvolí atributem `pose`.
+	Default string  `json:"default"`
+	Weight  float64 `json:"weight"`
+	Start   float64 `json:"start"`
+	End     float64 `json:"end"`
+}
+
+// FaceDetail popisuje druhý průchod nad výřezem hlavy.
+type FaceDetail struct {
+	// Denoise: kolik z base renderu se ve výřezu přepíše. Nízko = obličej
+	// zůstane rozmazaný, vysoko = nesedí na krk a světlo.
+	Denoise float64 `json:"denoise"`
+	// Steps: 0 = stejně jako sampler presetu.
+	Steps int `json:"steps,omitempty"`
+	// Size: na kolik se výřez před průchodem zvětší. 0 = 1024.
+	Size int `json:"size,omitempty"`
+	// IdentityWeight: váha IP-Adapteru ve výřezu. 0 = jako identity.weight.
+	// Smí být vyšší než v base — tady už kompozici nerozbije.
+	IdentityWeight float64 `json:"identity_weight,omitempty"`
+	// PromptTemplate: stejné zástupky jako prompt_template, {attrs} ale
+	// nese jen atributy hlavy.
+	PromptTemplate string `json:"prompt_template"`
+}
+
+// DetailSize vrátí stranu, na kterou se výřez zvětší.
+func (f *FaceDetail) DetailSize() int {
+	if f.Size > 0 {
+		return f.Size
+	}
+	return 1024
 }
 
 type Sampler struct {

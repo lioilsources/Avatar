@@ -4,20 +4,291 @@
 #   geometry — TPS warp vstupní fotky PŘED generací
 #   mask     — segmentovaný inpaint PO base renderu
 #   prompt   — textový fragment PŘI base renderu
+#   control  — volba z knihovny póz (data/poses.yaml) → ControlNet hint
 #
 # Vrstva určuje i cenu změny (§7.4 diferenciální rendering):
 #   mask     → inpaint jen dotčené masky nad předchozím výsledkem, stejný seed (levné)
 #   geometry → full re-render, warp mění vstup (drahé)
 #   prompt   → full re-render, stejný seed (drahé)
+#   control  → full re-render, mění se kompozice (drahé)
 #
-# Ve Fázi 0 se z téhle tabulky nic nepoužívá — API ji jen načte a zvaliduje.
-# Fáze 2 na ni navěsí warp modul a masky. Existuje teď, aby se preset schema
-# mělo o co opřít (`supports_attrs`).
+# Vykonavatele mají dnes vrstvy prompt a control. Geometry a mask jedou do
+# Fáze 2 jen přes svůj prompt fragment a API je hlásí v `degraded_attrs`.
+#
+# Jak se píšou fragmenty (podrobně docs/postava.md):
+#   prompt.<dialekt>.<volba>    text do pozitivního promptu
+#   negative.<dialekt>.<volba>  text do negativního promptu
+#   dialekt je natural (fotorealistické SDXL), booru (Illustrious) nebo any
+#   váha v syntaxi ComfyUI: "(buzz cut:1.3)"
+#   zástupky {person} a {sex} doplní atribut gender; tag se zástupkou bez
+#   hodnoty vypadne celý
+#   volba shodná s `default` do promptu nic nepíše
+#
+# Mimo rozsah schválně: nahota, erotika a spodní prádlo. Výstup nese tvář
+# skutečného člověka; presety mají `nsfw_negative_lock` a hlídá to test.
 
-version: 1
+version: 2
+
+# Jak se skládá {subject}. Přirozený jazyk: člen + přívlastky + podstatné
+# jméno ("a 35 year old African woman"). Tagy: počet a pohlaví první.
+subject:
+  natural: { default: "person", join: " ", article: true }
+  booru:   { default: "solo", join: ", " }
+
+# Hodnoty zástupek, když je žádný atribut nenastaví. {sex} výchozí hodnotu
+# nemá schválně — tag "mature {sex}" bez pohlaví vypadne.
+default_terms:
+  person: "person"
+
+# Podlaha pro součin identity_scale. Pod ní by z tváře nezbylo nic.
+min_identity_scale: 0.4
 
 attributes:
-  # ---------------------------------------------------------------- geometry
+  # ================================================================ subjekt
+  gender:
+    layer: prompt
+    type: discrete
+    options: [unspecified, woman, man, androgynous]
+    default: unspecified
+    label: { cs: "Pohlaví", en: "Gender" }
+    option_labels:
+      cs: { unspecified: "Podle fotky", woman: "Žena", man: "Muž", androgynous: "Androgynní" }
+    group: subject
+    slot: subject_noun
+    # Většina lidí tu jen potvrdí, co je na fotce — podobnost to neohrožuje.
+    guard: 0
+    prompt:
+      natural: { woman: "woman", man: "man", androgynous: "androgynous person" }
+      booru:   { woman: "1girl, solo", man: "1boy, solo", androgynous: "androgynous, solo" }
+    terms:
+      woman: { person: "woman", sex: "female" }
+      man:   { person: "man", sex: "male" }
+
+  age:
+    layer: prompt
+    type: discrete
+    # Jen dospělé volby. Dětské ani náctileté tu nejsou a nepřidávají se.
+    options: [unspecified, twenties, thirties, forties, fifties, sixties]
+    default: unspecified
+    label: { cs: "Věk", en: "Age" }
+    option_labels:
+      cs: { unspecified: "Podle fotky", twenties: "20–29", thirties: "30–39", forties: "40–49", fifties: "50–59", sixties: "60+" }
+    group: subject
+    slot: subject_mod
+    order: 1
+    guard: 0.5
+    prompt:
+      natural:
+        twenties: "25 year old"
+        thirties: "35 year old"
+        forties: "45 year old"
+        fifties: "55 year old"
+        sixties: "65 year old"
+      booru:
+        # Anime modely táhnou k mladým tvářím; dospělost se musí vynutit
+        # váhou a negativem, jinak ji ignorují.
+        twenties: "adult, 25 years old"
+        thirties: "(mature {sex}:1.2), adult, 35 years old"
+        forties: "(mature {sex}:1.35), 45 years old, mature face"
+        fifties: "(mature {sex}:1.4), (old {person}:1.1), 55 years old, wrinkles"
+        sixties: "(old {person}:1.3), 65 years old, wrinkles, aged face"
+    negative:
+      any:
+        thirties: "young face, baby face, youthful"
+        forties: "young, young face, baby face, youthful"
+        fifties: "young, young face, baby face, youthful, smooth skin"
+        sixties: "young, young face, baby face, youthful, smooth skin"
+
+  ethnicity:
+    layer: prompt
+    type: discrete
+    options: [unspecified, african, east_asian, south_asian, southeast_asian, latin_american, middle_eastern, mediterranean, nordic]
+    default: unspecified
+    label: { cs: "Původ", en: "Ethnicity" }
+    option_labels:
+      cs:
+        unspecified: "Podle fotky"
+        african: "Africký"
+        east_asian: "Východoasijský"
+        south_asian: "Jihoasijský"
+        southeast_asian: "Jihovýchodoasijský"
+        latin_american: "Latinskoamerický"
+        middle_eastern: "Blízkovýchodní"
+        mediterranean: "Středomořský"
+        nordic: "Severský"
+    group: subject
+    slot: subject_mod
+    order: 2
+    # Největší zásah do podobnosti ze všech atributů.
+    guard: 1.5
+    # Jiný původ jde přímo proti tváři z fotky: plná váha identity vrátí
+    # pleť i rysy zpátky. Proto se identita při změně oslabí.
+    identity_scale: 0.75
+    prompt:
+      natural:
+        african: "African"
+        east_asian: "East Asian"
+        south_asian: "South Asian"
+        southeast_asian: "Southeast Asian"
+        latin_american: "Latin American"
+        middle_eastern: "Middle Eastern"
+        mediterranean: "Mediterranean"
+        nordic: "Scandinavian"
+      booru:
+        african: "african, (dark skin:1.25), dark-skinned {sex}"
+        east_asian: "asian, east asian"
+        south_asian: "indian, (brown skin:1.1)"
+        southeast_asian: "southeast asian, (tan:1.1)"
+        latin_american: "hispanic, (tan:1.1), olive skin"
+        middle_eastern: "arabian, olive skin"
+        mediterranean: "olive skin, (tan:1.1)"
+        nordic: "scandinavian, (pale skin:1.1)"
+    negative:
+      any:
+        # Bez tohohle model u tmavé pleti sklouzne zpět ke světlé.
+        african: "pale skin, light skin, white skin"
+        south_asian: "pale skin, white skin"
+        nordic: "dark skin, tan"
+
+  # ================================================================ postava
+  build:
+    layer: prompt
+    type: discrete
+    options: [average, slim, athletic, curvy, plus_size, muscular]
+    default: average
+    label: { cs: "Stavba těla", en: "Build" }
+    option_labels:
+      cs: { average: "Běžná", slim: "Štíhlá", athletic: "Atletická", curvy: "S křivkami", plus_size: "Plnoštíhlá", muscular: "Svalnatá" }
+    group: body
+    order: 1
+    prompt:
+      natural:
+        slim: "slim slender build"
+        athletic: "athletic toned build"
+        curvy: "curvy hourglass figure"
+        plus_size: "plus-size full figure"
+        muscular: "muscular build"
+      booru:
+        slim: "slim, slender"
+        athletic: "athletic, toned"
+        curvy: "(curvy:1.2), narrow waist"
+        plus_size: "(plump:1.2), curvy"
+        muscular: "(muscular:1.2), muscular {sex}"
+    negative:
+      any:
+        slim: "plump, fat, muscular"
+        athletic: "plump, fat"
+        curvy: "skinny"
+        plus_size: "skinny, slim"
+        muscular: "skinny, plump"
+
+  height:
+    layer: prompt
+    type: discrete
+    options: [average, petite, tall]
+    default: average
+    label: { cs: "Výška", en: "Height" }
+    option_labels:
+      cs: { average: "Běžná", petite: "Drobná", tall: "Vysoká" }
+    group: body
+    order: 2
+    prompt:
+      natural: { petite: "petite short stature", tall: "tall with long legs" }
+      booru:   { petite: "petite, short", tall: "tall, tall {sex}, long legs" }
+
+  shoulders:
+    layer: prompt
+    type: discrete
+    options: [average, narrow, broad]
+    default: average
+    label: { cs: "Ramena", en: "Shoulders" }
+    option_labels:
+      cs: { average: "Běžná", narrow: "Úzká", broad: "Široká" }
+    group: body
+    order: 3
+    prompt:
+      natural: { narrow: "narrow shoulders", broad: "broad shoulders" }
+      booru:   { narrow: "narrow shoulders", broad: "(broad shoulders:1.2)" }
+
+  bust:
+    layer: prompt
+    type: discrete
+    options: [average, flat, small, large]
+    default: average
+    label: { cs: "Poprsí", en: "Bust" }
+    option_labels:
+      cs: { average: "Běžné", flat: "Ploché", small: "Malé", large: "Velké" }
+    group: body
+    order: 4
+    prompt:
+      natural: { flat: "flat chest", small: "small bust", large: "large bust" }
+      booru:
+        flat: "(flat chest:1.2)"
+        small: "(small breasts:1.2)"
+        large: "(large breasts:1.2)"
+    negative:
+      any:
+        flat: "large breasts, big breasts, medium breasts"
+        small: "large breasts, big breasts, medium breasts"
+        large: "small breasts, flat chest"
+
+  hips:
+    layer: prompt
+    type: discrete
+    options: [average, narrow, wide]
+    default: average
+    label: { cs: "Boky a stehna", en: "Hips and thighs" }
+    option_labels:
+      cs: { average: "Běžné", narrow: "Úzké", wide: "Široké" }
+    group: body
+    order: 5
+    prompt:
+      natural: { narrow: "narrow hips, slim legs", wide: "wide hips, thick thighs" }
+      booru:   { narrow: "narrow hips", wide: "(wide hips:1.25), thick thighs" }
+    negative:
+      any:
+        narrow: "wide hips, thick thighs"
+        wide: "narrow hips, skinny"
+
+  glutes:
+    layer: prompt
+    type: discrete
+    options: [average, small, large]
+    default: average
+    label: { cs: "Zadek", en: "Glutes" }
+    option_labels:
+      cs: { average: "Běžný", small: "Malý", large: "Velký" }
+    group: body
+    order: 6
+    prompt:
+      natural: { small: "small flat buttocks", large: "large round buttocks" }
+      booru:   { small: "flat ass", large: "(large ass:1.25)" }
+    negative:
+      any:
+        small: "large ass, huge ass"
+        large: "flat ass, small ass"
+
+  tattoos:
+    layer: prompt
+    type: discrete
+    options: [none, small, sleeve, heavy]
+    default: none
+    label: { cs: "Tetování", en: "Tattoos" }
+    option_labels:
+      cs: { none: "Žádné", small: "Malé", sleeve: "Rukáv", heavy: "Hodně" }
+    group: body
+    order: 7
+    prompt:
+      natural:
+        small: "small tattoo on the forearm"
+        sleeve: "full sleeve tattoo on one arm"
+        heavy: "many tattoos on arms, shoulders and neck"
+      booru:
+        small: "tattoo, arm tattoo"
+        sleeve: "(arm tattoo:1.2), full-arm tattoo, tattoo"
+        heavy: "(tattoo:1.3), arm tattoo, neck tattoo, shoulder tattoo"
+
+  # =============================================================== geometry
   lips_fullness:
     layer: geometry
     type: continuous
@@ -79,13 +350,17 @@ attributes:
       natural: { "-1": "small narrow eyes", "1": "large wide eyes" }
       booru:   { "-1": "narrow eyes", "1": "big eyes" }
 
-  # -------------------------------------------------------------------- mask
+  # ==================================================================== oči
   eye_color:
     layer: mask
     type: discrete
-    options: [brown, blue, green, hazel, grey, amber, heterochromia]
-    default: brown
+    # `original` = nech, jak je na fotce. Bez něj by se nedala zvolit
+    # barva, která je zároveň výchozí (hnědooký by nemohl chtít hnědé).
+    options: [original, brown, blue, green, hazel, grey, amber, violet, heterochromia]
+    default: original
     label: { cs: "Barva očí", en: "Eye color" }
+    option_labels:
+      cs: { original: "Podle fotky", brown: "Hnědé", blue: "Modré", green: "Zelené", hazel: "Oříškové", grey: "Šedé", amber: "Jantarové", violet: "Fialové", heterochromia: "Každé jiné" }
     group: eyes
     mask:
       # Ne segmentační model — MediaPipe iris landmarky jsou na 512 px přesnější.
@@ -103,15 +378,115 @@ attributes:
         hazel: "hazel eyes"
         grey: "grey eyes"
         amber: "amber eyes"
+        violet: "violet eyes"
         heterochromia: "heterochromia, one blue eye one brown eye"
+      booru:
+        brown: "brown eyes"
+        blue: "(blue eyes:1.3), bright blue eyes"
+        green: "(green eyes:1.3)"
+        hazel: "(hazel eyes:1.2)"
+        grey: "(grey eyes:1.3)"
+        amber: "(amber eyes:1.2), yellow eyes"
+        violet: "(purple eyes:1.3)"
+        heterochromia: "(heterochromia:1.3), blue eyes, brown eyes"
+    negative:
+      any:
+        # Tmavé oči jsou u tmavé pleti silný prior; bez negativu se vrací.
+        blue: "brown eyes, dark eyes, black eyes"
+        green: "brown eyes, dark eyes, black eyes"
+        grey: "brown eyes, dark eyes, black eyes"
+        violet: "brown eyes, dark eyes, black eyes"
+        amber: "blue eyes, dark eyes"
+        brown: "blue eyes, green eyes"
 
+  eyebrows:
+    layer: mask
+    type: discrete
+    options: [natural, thick, thin, arched, straight]
+    default: natural
+    label: { cs: "Obočí", en: "Eyebrows" }
+    option_labels:
+      cs: { natural: "Přirozené", thick: "Husté", thin: "Tenké", arched: "Klenuté", straight: "Rovné" }
+    group: eyes
+    mask:
+      source: landmark_polygon
+      regions: [l_brow, r_brow]
+    inpaint:
+      denoise: 0.60
+      identity_weight_override: 0.25
+      feather: 5
+      expand: 6
+    prompt:
+      natural:
+        thick: "thick bushy eyebrows"
+        thin: "thin eyebrows"
+        arched: "arched eyebrows"
+        straight: "straight eyebrows"
+      booru:
+        thick: "thick eyebrows"
+        thin: "thin eyebrows"
+        arched: "arched eyebrows"
+        straight: "straight eyebrows"
+
+  # ================================================================== vlasy
   hair_style:
     layer: mask
     type: discrete
-    options: [short, buzz, dreadlocks, afro, long_straight, curly, bald, mohawk]
-    default: short
+    options:
+      - original
+      - short
+      - buzz
+      - crew_cut
+      - pixie
+      - bob
+      - undercut
+      - slicked_back
+      - long_straight
+      - long_wavy
+      - curly
+      - short_curly
+      - long_curly
+      - afro
+      - dreadlocks
+      - box_braids
+      - cornrows
+      - single_braid
+      - twin_braids
+      - ponytail
+      - bun
+      - mohawk
+      - side_shave
+      - bald
+    default: original
     label: { cs: "Účes", en: "Hair style" }
+    option_labels:
+      cs:
+        original: "Podle fotky"
+        short: "Krátké"
+        buzz: "Ježek"
+        crew_cut: "Krátký sestřih"
+        pixie: "Pixie"
+        bob: "Mikádo"
+        undercut: "Undercut"
+        slicked_back: "Ulízané dozadu"
+        long_straight: "Dlouhé rovné"
+        long_wavy: "Dlouhé vlnité"
+        curly: "Kudrnaté"
+        short_curly: "Krátké kudrnaté"
+        long_curly: "Dlouhé kudrnaté"
+        afro: "Afro"
+        dreadlocks: "Dready"
+        box_braids: "Copánky"
+        cornrows: "Copánky u hlavy"
+        single_braid: "Jeden tlustý cop"
+        twin_braids: "Dva copy"
+        ponytail: "Culík"
+        bun: "Drdol"
+        mohawk: "Číro"
+        side_shave: "Vyholená strana"
+        bald: "Dohola"
     group: hair
+    order: 1
     mask:
       source: sam2
       prompt_points: "from_landmarks(forehead_top, +0.15h)"
@@ -125,21 +500,136 @@ attributes:
     prompt:
       natural:
         short: "short hair"
-        buzz: "buzz cut"
-        dreadlocks: "dreadlocks"
-        afro: "afro hair"
+        buzz: "buzz cut, very short cropped hair"
+        crew_cut: "crew cut"
+        pixie: "short pixie cut"
+        bob: "short bob haircut"
+        undercut: "undercut hairstyle, short sides and longer top"
+        slicked_back: "slicked back hair"
         long_straight: "long straight hair"
+        long_wavy: "long wavy hair"
         curly: "curly hair"
+        short_curly: "short tightly curled hair"
+        long_curly: "long voluminous curly hair"
+        afro: "afro hair"
+        dreadlocks: "dreadlocks"
+        box_braids: "long box braids"
+        cornrows: "cornrow braids"
+        single_braid: "one long thick braid over the shoulder"
+        twin_braids: "two tight boxer braids"
+        ponytail: "high ponytail"
+        bun: "hair tied up in a bun"
+        mohawk: "mohawk hairstyle with shaved sides"
+        side_shave: "asymmetrical haircut, one side of the head shaved, long hair on the other side"
         bald: "bald head"
-        mohawk: "mohawk hairstyle"
+      booru:
+        # Váhy jsou tu nutnost: modely táhnou k dlouhým vlasům a krátký
+        # sestřih bez váhy 1.25+ ignorují.
+        short: "short hair"
+        buzz: "(buzz cut:1.3), very short hair"
+        crew_cut: "(crew cut:1.25), buzz cut, very short hair"
+        pixie: "(pixie cut:1.25), very short hair"
+        bob: "(bob cut:1.3), short hair"
+        undercut: "(undercut:1.3), short hair"
+        slicked_back: "(slicked back hair:1.2), hair slicked back"
+        long_straight: "long hair, (straight hair:1.2)"
+        long_wavy: "(long hair:1.1), (wavy hair:1.25)"
+        curly: "(curly hair:1.2), medium hair"
+        short_curly: "(short hair:1.1), (curly hair:1.3), tight curls"
+        long_curly: "(long hair:1.1), (curly hair:1.3), big hair"
+        afro: "(afro:1.3), curly hair, big hair"
+        dreadlocks: "(dreadlocks:1.3)"
+        box_braids: "(multiple braids:1.3), box braids, long hair"
+        cornrows: "(cornrows:1.3)"
+        single_braid: "(single braid:1.35), long braid, thick braid, braid over shoulder"
+        twin_braids: "(twin braids:1.3), boxer braids, thick braids"
+        ponytail: "(ponytail:1.2), high ponytail, long hair"
+        bun: "(hair bun:1.2), single hair bun, hair up"
+        mohawk: "(mohawk:1.35), (punk hair:1.2), shaved sides"
+        side_shave: "(asymmetrical hair:1.3), (sidecut:1.25), undercut, half-shaved head, long hair"
+        bald: "(bald:1.3)"
+    negative:
+      any:
+        short: "long hair"
+        buzz: "long hair, medium hair, ponytail, braid, curly hair"
+        crew_cut: "long hair, medium hair, ponytail, braid, curly hair"
+        pixie: "long hair, ponytail, braid"
+        bob: "long hair, wavy hair, curly hair, braid, ponytail, afro"
+        undercut: "long hair, braid, ponytail"
+        slicked_back: "bangs, messy hair"
+        long_straight: "short hair, curly hair, wavy hair"
+        long_wavy: "short hair, straight hair, braid, ponytail"
+        curly: "straight hair"
+        short_curly: "long hair, straight hair, wavy hair, braid, ponytail"
+        long_curly: "short hair, straight hair"
+        afro: "straight hair, long hair, braid"
+        dreadlocks: "straight hair, short hair"
+        box_braids: "short hair, loose hair"
+        cornrows: "loose hair, long hair"
+        single_braid: "loose hair, ponytail, short hair, twin braids, bangs"
+        twin_braids: "loose hair, ponytail, short hair, single braid"
+        ponytail: "loose hair, short hair, braid"
+        bun: "loose hair, ponytail"
+        mohawk: "long hair, bob cut, curly hair, wavy hair, braid, neat hair"
+        side_shave: "symmetrical hair, mohawk, short hair, bald"
+        bald: "hair, long hair, short hair"
+
+  bangs:
+    layer: mask
+    type: discrete
+    options: [original, blunt, side_swept, curtain, wispy]
+    default: original
+    label: { cs: "Ofina", en: "Bangs" }
+    option_labels:
+      cs: { original: "Podle účesu", blunt: "Rovná", side_swept: "Na stranu", curtain: "Rozdělená", wispy: "Rozcuchaná" }
+    group: hair
+    order: 2
+    mask:
+      source: sam2
+      prompt_points: "from_landmarks(forehead_top, +0.05h)"
+    inpaint:
+      denoise: 0.70
+      identity_weight_override: 0.3
+      feather: 8
+      expand: 8
+    prompt:
+      natural:
+        blunt: "straight blunt bangs"
+        side_swept: "side-swept bangs"
+        curtain: "curtain bangs"
+        wispy: "wispy messy bangs"
+      booru:
+        blunt: "(blunt bangs:1.25), bangs"
+        side_swept: "(swept bangs:1.25), bangs"
+        curtain: "(parted bangs:1.2), bangs"
+        wispy: "bangs, hair between eyes, messy hair"
 
   hair_color:
     layer: mask
     type: discrete
-    options: [black, brown, blonde, red, grey, white, blue, pink]
-    default: brown
+    options: [original, black, dark_brown, brown, blonde, platinum, red, auburn, grey, white, silver, blue, pink, purple, green, orange]
+    default: original
     label: { cs: "Barva vlasů", en: "Hair color" }
+    option_labels:
+      cs:
+        original: "Podle fotky"
+        black: "Černá"
+        dark_brown: "Tmavě hnědá"
+        brown: "Hnědá"
+        blonde: "Blond"
+        platinum: "Platinová"
+        red: "Zrzavá"
+        auburn: "Měděná"
+        grey: "Šedá"
+        white: "Bílá"
+        silver: "Stříbrná"
+        blue: "Modrá"
+        pink: "Růžová"
+        purple: "Fialová"
+        green: "Zelená"
+        orange: "Oranžová"
     group: hair
+    order: 3
     mask:
       source: sam2
       prompt_points: "from_landmarks(forehead_top, +0.15h)"
@@ -151,21 +641,176 @@ attributes:
     prompt:
       natural:
         black: "black hair"
+        dark_brown: "dark brown hair"
         brown: "brown hair"
         blonde: "blonde hair"
+        platinum: "platinum blonde hair"
         red: "red hair"
+        auburn: "auburn copper hair"
         grey: "grey hair"
         white: "white hair"
+        silver: "silver hair"
         blue: "blue hair"
         pink: "pink hair"
+        purple: "purple hair"
+        green: "green hair"
+        orange: "orange hair"
+      booru:
+        black: "black hair"
+        dark_brown: "dark brown hair, brown hair"
+        brown: "brown hair"
+        blonde: "(blonde hair:1.25)"
+        platinum: "(platinum blonde hair:1.25), blonde hair"
+        red: "(red hair:1.2)"
+        auburn: "(auburn hair:1.2), red hair"
+        grey: "grey hair"
+        white: "(white hair:1.2)"
+        silver: "(silver hair:1.2), grey hair"
+        blue: "(blue hair:1.15), colored hair"
+        pink: "(pink hair:1.15), colored hair"
+        purple: "(purple hair:1.15), colored hair"
+        green: "(green hair:1.15), colored hair"
+        orange: "(orange hair:1.15), colored hair"
+    negative:
+      any:
+        blonde: "black hair, brown hair, dark hair"
+        platinum: "black hair, brown hair, dark hair"
+        white: "black hair, brown hair, dark hair"
+        silver: "black hair, brown hair, dark hair"
+        red: "black hair, blonde hair"
+        auburn: "black hair, blonde hair"
+        black: "blonde hair, brown hair"
+
+  hair_accent:
+    layer: mask
+    type: multi
+    max: 2
+    options: [blonde, platinum, red, pink, purple, blue, green, white, silver]
+    default: []
+    label: { cs: "Barevné prameny", en: "Hair accents" }
+    option_labels:
+      cs: { blonde: "Blond", platinum: "Platinová", red: "Červená", pink: "Růžová", purple: "Fialová", blue: "Modrá", green: "Zelená", white: "Bílá", silver: "Stříbrná" }
+    group: hair
+    order: 4
+    mask:
+      source: sam2
+      prompt_points: "from_landmarks(forehead_top, +0.15h)"
+    inpaint:
+      denoise: 0.60
+      identity_weight_override: 0.3
+      feather: 8
+      expand: 4
+    compose:
+      natural: { join: " and ", wrap: "multicolored hair with {items} strands" }
+      booru:   { join: ", ", wrap: "{items}, multicolored hair" }
+    prompt:
+      natural:
+        blonde: "blonde"
+        platinum: "platinum"
+        red: "red"
+        pink: "pink"
+        purple: "purple"
+        blue: "blue"
+        green: "green"
+        white: "white"
+        silver: "silver"
+      booru:
+        blonde: "(blonde hair:1.15)"
+        platinum: "(platinum blonde hair:1.15)"
+        red: "(red hair:1.15)"
+        pink: "(pink hair:1.15)"
+        purple: "(purple hair:1.15)"
+        blue: "(blue hair:1.15)"
+        green: "(green hair:1.15)"
+        white: "(white hair:1.15)"
+        silver: "(silver hair:1.15)"
+
+  hair_dye:
+    layer: mask
+    type: discrete
+    # Jak jsou barevné prameny rozložené. Bez `hair_accent` nedává smysl.
+    options: [any, streaks, gradient, tips, split]
+    default: any
+    label: { cs: "Rozložení barev", en: "Dye pattern" }
+    option_labels:
+      cs: { any: "Libovolné", streaks: "Melír", gradient: "Přechod", tips: "Konečky", split: "Půl na půl" }
+    group: hair
+    order: 5
+    mask:
+      source: sam2
+      prompt_points: "from_landmarks(forehead_top, +0.15h)"
+    inpaint:
+      denoise: 0.60
+      identity_weight_override: 0.3
+      feather: 8
+      expand: 4
+    prompt:
+      natural:
+        streaks: "hair highlights"
+        gradient: "gradient ombre hair color"
+        tips: "dyed hair tips"
+        split: "split-dye two-tone hair"
+      booru:
+        streaks: "streaked hair"
+        gradient: "(gradient hair:1.2)"
+        tips: "colored tips"
+        split: "(split-color hair:1.2), two-tone hair"
+
+  # =================================================================== pleť
+  skin_tone:
+    layer: mask
+    type: continuous
+    range: [-1.0, 1.0]
+    default: 0.0
+    label: { cs: "Tón pleti", en: "Skin tone" }
+    group: skin
+    order: 1
+    mask:
+      source: landmark_polygon
+      regions: [face_oval]
+      subtract: [l_eye, r_eye, lips_outer, l_brow, r_brow]
+    inpaint:
+      denoise: 0.35
+      identity_weight_override: 0.4
+      feather: 10
+    prompt:
+      natural: { "-1": "fair pale skin", "1": "deep brown skin" }
+      booru:   { "-1": "pale skin", "1": "dark skin" }
+    negative:
+      any: { "-1": "dark skin, tan", "1": "pale skin, light skin" }
+
+  freckles:
+    layer: mask
+    type: discrete
+    options: [none, light, heavy]
+    default: none
+    label: { cs: "Pihy", en: "Freckles" }
+    option_labels:
+      cs: { none: "Žádné", light: "Lehké", heavy: "Výrazné" }
+    group: skin
+    order: 2
+    mask:
+      source: landmark_polygon
+      regions: [face_oval]
+      subtract: [l_eye, r_eye, lips_outer, l_brow, r_brow]
+    inpaint:
+      denoise: 0.35
+      identity_weight_override: 0.4
+      feather: 10
+    prompt:
+      natural: { light: "light freckles", heavy: "heavy freckles across the face" }
+      booru:   { light: "freckles", heavy: "(freckles:1.3)" }
 
   beard:
     layer: mask
     type: discrete
-    options: [none, stubble, short_beard, full_beard, goatee, moustache]
-    default: none
+    options: [original, none, stubble, short_beard, full_beard, goatee, moustache]
+    default: original
     label: { cs: "Vousy", en: "Beard" }
+    option_labels:
+      cs: { original: "Podle fotky", none: "Oholený", stubble: "Strniště", short_beard: "Krátké", full_beard: "Plnovous", goatee: "Bradka", moustache: "Knír" }
     group: skin
+    order: 3
     mask:
       # Čelist ∩ pod-rty, mínus samotné rty — čistě z landmarků, bez segmentace.
       source: landmark_polygon
@@ -184,80 +829,486 @@ attributes:
         full_beard: "full thick beard"
         goatee: "goatee"
         moustache: "moustache"
+      booru:
+        stubble: "stubble, facial hair"
+        short_beard: "beard, facial hair"
+        full_beard: "(thick beard:1.2), beard, facial hair"
+        goatee: "goatee, facial hair"
+        moustache: "mustache, facial hair"
+    negative:
+      any:
+        none: "beard, stubble, mustache, facial hair"
 
-  eyebrows:
-    layer: mask
+  # ================================================================= líčení
+  makeup:
+    layer: prompt
     type: discrete
-    options: [natural, thick, thin, arched, straight]
-    default: natural
-    label: { cs: "Obočí", en: "Eyebrows" }
-    group: eyes
-    mask:
-      source: landmark_polygon
-      regions: [l_brow, r_brow]
-    inpaint:
-      denoise: 0.60
-      identity_weight_override: 0.25
-      feather: 5
-      expand: 6
+    options: [original, none, natural, glam, smoky, gothic]
+    default: original
+    label: { cs: "Líčení", en: "Makeup" }
+    option_labels:
+      cs: { original: "Podle fotky", none: "Bez líčení", natural: "Přirozené", glam: "Večerní", smoky: "Kouřové oči", gothic: "Gotické" }
+    group: makeup
+    order: 1
     prompt:
       natural:
-        natural: "natural eyebrows"
-        thick: "thick bushy eyebrows"
-        thin: "thin eyebrows"
-        arched: "arched eyebrows"
-        straight: "straight eyebrows"
+        none: "no makeup, bare natural face"
+        natural: "light natural makeup"
+        glam: "glamorous evening makeup, defined eyeliner"
+        smoky: "smoky eye makeup"
+        gothic: "dark gothic makeup, heavy black eyeliner"
+      booru:
+        natural: "makeup"
+        glam: "makeup, eyeliner, eyeshadow, mascara"
+        smoky: "makeup, (eyeshadow:1.2), eyeliner"
+        gothic: "gothic, (black eyeshadow:1.2), eyeliner, makeup"
+    negative:
+      any:
+        none: "makeup, lipstick, eyeshadow, eyeliner"
 
-  skin_tone:
-    layer: mask
-    type: continuous
-    range: [-1.0, 1.0]
-    default: 0.0
-    label: { cs: "Tón pleti", en: "Skin tone" }
-    group: skin
-    mask:
-      source: landmark_polygon
-      regions: [face_oval]
-      subtract: [l_eye, r_eye, lips_outer, l_brow, r_brow]
-    inpaint:
-      denoise: 0.35
-      identity_weight_override: 0.4
-      feather: 10
+  lipstick:
+    layer: prompt
+    type: discrete
+    options: [original, nude, red, pink, dark, black]
+    default: original
+    label: { cs: "Rtěnka", en: "Lipstick" }
+    option_labels:
+      cs: { original: "Podle fotky", nude: "Tělová", red: "Červená", pink: "Růžová", dark: "Tmavá", black: "Černá" }
+    group: makeup
+    order: 2
     prompt:
-      natural: { "-1": "fair pale skin", "1": "deep tanned skin" }
+      natural:
+        nude: "nude lipstick"
+        red: "red lipstick"
+        pink: "pink lipstick"
+        dark: "dark burgundy lipstick"
+        black: "black lipstick"
+      booru:
+        nude: "lipstick, lip gloss"
+        red: "(red lips:1.2), lipstick"
+        pink: "(pink lips:1.2), lipstick"
+        dark: "(dark red lips:1.2), lipstick"
+        black: "(black lips:1.2), lipstick"
 
-  # ------------------------------------------------------------------ prompt
+  nails:
+    layer: prompt
+    type: discrete
+    options: [original, natural, red, black, french, colorful]
+    default: original
+    label: { cs: "Nehty", en: "Nails" }
+    option_labels:
+      cs: { original: "Podle stylu", natural: "Přirozené", red: "Červené", black: "Černé", french: "Francouzská manikúra", colorful: "Barevné" }
+    group: makeup
+    order: 3
+    # Ruce ve výřezu hlavy nejsou — do průchodu obličeje to nepatří.
+    face_pass: false
+    prompt:
+      natural:
+        natural: "short natural nails"
+        red: "red nail polish"
+        black: "black nail polish"
+        french: "french manicure"
+        colorful: "colorful nail polish"
+      booru:
+        natural: "short nails"
+        red: "red nails, nail polish"
+        black: "black nails, nail polish"
+        french: "french manicure, nail polish"
+        colorful: "multicolored nails, nail polish"
+
+  # ================================================================== výraz
   mood:
     layer: prompt
     type: discrete
     options: [neutral, smiling, serious, confident, dreamy]
     default: neutral
     label: { cs: "Nálada", en: "Mood" }
+    option_labels:
+      cs: { neutral: "Neutrální", smiling: "Úsměv", serious: "Vážná", confident: "Sebevědomá", dreamy: "Zasněná" }
     group: shape
     prompt:
       natural:
-        neutral: "neutral expression"
         smiling: "warm genuine smile"
         serious: "serious expression"
         confident: "confident expression"
         dreamy: "dreamy distant gaze"
       booru:
-        neutral: "expressionless"
         smiling: "smile"
         serious: "serious"
         confident: "smug"
         dreamy: "half-closed eyes"
 
-# UI taby v editoru (§9.2). Atribut se do tabu dostane přes pole `group`.
-groups:
-  - { id: eyes,  label: { cs: "Oči",   en: "Eyes" } }
-  - { id: lips,  label: { cs: "Rty",   en: "Lips" } }
-  - { id: nose,  label: { cs: "Nos",   en: "Nose" } }
-  - { id: hair,  label: { cs: "Vlasy", en: "Hair" } }
-  - { id: skin,  label: { cs: "Pleť",  en: "Skin" } }
-  - { id: shape, label: { cs: "Tvar",  en: "Shape" } }
+  # =============================================================== oblečení
+  outfit:
+    layer: prompt
+    type: discrete
+    options: [any, casual, streetwear, business, knitwear, summer_dress, cocktail_dress, evening_gown, leather, punk, gothic, boho, sportswear]
+    default: any
+    label: { cs: "Oblečení", en: "Outfit" }
+    option_labels:
+      cs:
+        any: "Podle stylu"
+        casual: "Ležérní"
+        streetwear: "Streetwear"
+        business: "Oblek"
+        knitwear: "Svetr"
+        summer_dress: "Letní šaty"
+        cocktail_dress: "Koktejlky"
+        evening_gown: "Večerní róba"
+        leather: "Kůže"
+        punk: "Punk"
+        gothic: "Gotika"
+        boho: "Boho"
+        sportswear: "Sportovní"
+    group: outfit
+    order: 1
+    prompt:
+      natural:
+        casual: "wearing a fitted t-shirt and jeans"
+        streetwear: "wearing streetwear, an oversized hoodie and cargo pants"
+        business: "wearing a tailored business suit, blazer and trousers"
+        knitwear: "wearing a cozy knit sweater and jeans"
+        summer_dress: "wearing a light summer sundress"
+        cocktail_dress: "wearing an elegant cocktail dress"
+        evening_gown: "wearing a luxurious floor-length evening gown"
+        leather: "wearing a black leather jacket and leather pants"
+        punk: "wearing a punk outfit, studded leather jacket, band t-shirt, ripped jeans"
+        gothic: "wearing a black gothic dress with lace details"
+        boho: "wearing a flowy bohemian maxi dress"
+        sportswear: "wearing athletic sportswear, a track jacket and leggings"
+      booru:
+        casual: "casual, t-shirt, jeans"
+        streetwear: "streetwear, hoodie, cargo pants"
+        business: "business suit, blazer, formal, pants"
+        knitwear: "sweater, knit sweater, jeans"
+        summer_dress: "(sundress:1.2), summer dress"
+        cocktail_dress: "(cocktail dress:1.2), elegant dress"
+        evening_gown: "(evening gown:1.2), long dress, elegant"
+        leather: "(leather jacket:1.2), leather pants, black leather"
+        punk: "punk, leather jacket, spikes, torn jeans"
+        gothic: "gothic, black dress, lace, frills"
+        boho: "bohemian, long dress, floral print"
+        sportswear: "sportswear, track jacket, leggings"
+    negative:
+      any:
+        business: "casual clothes, sportswear"
+        cocktail_dress: "casual clothes, sportswear, pants"
+        evening_gown: "casual clothes, sportswear, pants, short dress"
+        sportswear: "dress, formal"
 
-# Ochrana identity (§12): součet absolutních odchylek přes všechny atributy.
+  outfit_color:
+    layer: prompt
+    type: discrete
+    options: [any, black, white, red, blue, green, pink, purple, gold, beige, grey]
+    default: any
+    label: { cs: "Barva oblečení", en: "Outfit color" }
+    option_labels:
+      cs: { any: "Libovolná", black: "Černá", white: "Bílá", red: "Červená", blue: "Modrá", green: "Zelená", pink: "Růžová", purple: "Fialová", gold: "Zlatá", beige: "Béžová", grey: "Šedá" }
+    group: outfit
+    order: 2
+    prompt:
+      natural:
+        black: "black clothing"
+        white: "white clothing"
+        red: "red clothing"
+        blue: "blue clothing"
+        green: "green clothing"
+        pink: "pink clothing"
+        purple: "purple clothing"
+        gold: "gold clothing"
+        beige: "beige clothing"
+        grey: "grey clothing"
+      booru:
+        black: "black clothes"
+        white: "white clothes"
+        red: "red clothes"
+        blue: "blue clothes"
+        green: "green clothes"
+        pink: "pink clothes"
+        purple: "purple clothes"
+        gold: "gold clothes"
+        beige: "beige clothes"
+        grey: "grey clothes"
+
+  outfit_material:
+    layer: prompt
+    type: discrete
+    options: [any, silk, leather, denim, lace, velvet, sequins]
+    default: any
+    label: { cs: "Materiál", en: "Material" }
+    option_labels:
+      cs: { any: "Libovolný", silk: "Hedvábí", leather: "Kůže", denim: "Džínovina", lace: "Krajka", velvet: "Samet", sequins: "Flitry" }
+    group: outfit
+    order: 3
+    prompt:
+      natural:
+        silk: "silk satin fabric"
+        leather: "leather fabric"
+        denim: "denim fabric"
+        lace: "lace details"
+        velvet: "velvet fabric"
+        sequins: "sparkling sequins"
+      booru:
+        silk: "silk, satin"
+        leather: "leather"
+        denim: "denim"
+        lace: "lace, lace trim"
+        velvet: "velvet"
+        sequins: "sequins, glitter"
+
+  outfit_vibe:
+    layer: prompt
+    type: discrete
+    options: [any, luxury, minimalist, vintage, edgy]
+    default: any
+    label: { cs: "Ladění", en: "Vibe" }
+    option_labels:
+      cs: { any: "Libovolné", luxury: "Luxusní", minimalist: "Minimalistické", vintage: "Vintage", edgy: "Alternativní" }
+    group: outfit
+    order: 4
+    prompt:
+      natural:
+        luxury: "luxurious high-fashion look"
+        minimalist: "minimalist clean look"
+        vintage: "vintage retro look"
+        edgy: "edgy alternative fashion"
+      booru:
+        luxury: "elegant, high fashion, luxury"
+        minimalist: "simple clothes, minimalist"
+        vintage: "retro, vintage clothes"
+        edgy: "alternative fashion, punk"
+
+  footwear:
+    layer: prompt
+    type: discrete
+    options: [any, sneakers, heels, boots, combat_boots, sandals, barefoot]
+    default: any
+    label: { cs: "Boty", en: "Footwear" }
+    option_labels:
+      cs: { any: "Podle stylu", sneakers: "Tenisky", heels: "Podpatky", boots: "Kozačky", combat_boots: "Těžké boty", sandals: "Sandály", barefoot: "Naboso" }
+    group: outfit
+    order: 5
+    prompt:
+      natural:
+        sneakers: "sneakers"
+        heels: "high heels"
+        boots: "leather boots"
+        combat_boots: "black combat boots"
+        sandals: "sandals"
+        barefoot: "barefoot"
+      booru:
+        sneakers: "sneakers"
+        heels: "high heels"
+        boots: "boots"
+        combat_boots: "combat boots, black boots"
+        sandals: "sandals"
+        barefoot: "barefoot"
+
+  headwear:
+    layer: prompt
+    type: discrete
+    options: [none, hat, beanie, cap, beret, headscarf]
+    default: none
+    label: { cs: "Pokrývka hlavy", en: "Headwear" }
+    option_labels:
+      cs: { none: "Žádná", hat: "Klobouk", beanie: "Čepice", cap: "Kšiltovka", beret: "Baret", headscarf: "Šátek" }
+    group: outfit
+    order: 6
+    # Je na hlavě, takže ho průchod obličeje musí znát — jinak ho přemaže.
+    face_pass: true
+    prompt:
+      natural:
+        hat: "wearing a wide-brim hat"
+        beanie: "wearing a beanie"
+        cap: "wearing a baseball cap"
+        beret: "wearing a beret"
+        headscarf: "wearing a headscarf"
+      booru:
+        hat: "hat, sun hat"
+        beanie: "beanie"
+        cap: "baseball cap"
+        beret: "beret"
+        headscarf: "head scarf"
+
+  # ================================================================= šperky
+  jewelry_metal:
+    layer: prompt
+    type: discrete
+    options: [any, gold, silver, rose_gold]
+    default: any
+    label: { cs: "Kov", en: "Metal" }
+    option_labels:
+      cs: { any: "Libovolný", gold: "Zlato", silver: "Stříbro", rose_gold: "Růžové zlato" }
+    group: jewelry
+    order: 1
+    face_pass: true
+    prompt:
+      natural: { gold: "gold jewelry", silver: "silver jewelry", rose_gold: "rose gold jewelry" }
+      booru:   { gold: "gold, jewelry", silver: "silver, jewelry", rose_gold: "rose gold, jewelry" }
+
+  earrings:
+    layer: prompt
+    type: discrete
+    options: [none, studs, hoops, drop, multiple]
+    default: none
+    label: { cs: "Náušnice", en: "Earrings" }
+    option_labels:
+      cs: { none: "Žádné", studs: "Pecky", hoops: "Kruhy", drop: "Visací", multiple: "Víc v uchu" }
+    group: jewelry
+    order: 2
+    face_pass: true
+    prompt:
+      natural:
+        studs: "small stud earrings"
+        hoops: "large hoop earrings"
+        drop: "long drop earrings"
+        multiple: "multiple earrings in each ear"
+      booru:
+        studs: "stud earrings, earrings"
+        hoops: "(hoop earrings:1.2), earrings"
+        drop: "earrings, drop earrings"
+        multiple: "(multiple earrings:1.2), ear piercing, earrings"
+
+  piercings:
+    layer: prompt
+    type: multi
+    max: 3
+    options: [nose, septum, lip, eyebrow]
+    default: []
+    label: { cs: "Piercing", en: "Piercings" }
+    option_labels:
+      cs: { nose: "Nos", septum: "Septum", lip: "Ret", eyebrow: "Obočí" }
+    group: jewelry
+    order: 3
+    face_pass: true
+    compose:
+      booru: { wrap: "{items}, piercing" }
+    prompt:
+      natural:
+        nose: "nose stud piercing"
+        septum: "septum ring"
+        lip: "lip ring"
+        eyebrow: "eyebrow piercing"
+      booru:
+        nose: "nose piercing"
+        septum: "nose ring"
+        lip: "lip piercing"
+        eyebrow: "eyebrow piercing"
+
+  necklace:
+    layer: prompt
+    type: discrete
+    options: [none, chain, pendant, choker, pearls, layered]
+    default: none
+    label: { cs: "Náhrdelník", en: "Necklace" }
+    option_labels:
+      cs: { none: "Žádný", chain: "Řetízek", pendant: "Přívěsek", choker: "Obojek", pearls: "Perly", layered: "Vrstvený" }
+    group: jewelry
+    order: 4
+    prompt:
+      natural:
+        chain: "thin chain necklace"
+        pendant: "pendant necklace"
+        choker: "choker necklace"
+        pearls: "pearl necklace"
+        layered: "layered necklaces"
+      booru:
+        chain: "necklace, chain necklace"
+        pendant: "pendant, necklace"
+        choker: "(choker:1.2)"
+        pearls: "pearl necklace, necklace"
+        layered: "necklace, multiple necklaces"
+
+  bracelets:
+    layer: prompt
+    type: discrete
+    options: [none, bracelet, bangles, watch]
+    default: none
+    label: { cs: "Náramky", en: "Bracelets" }
+    option_labels:
+      cs: { none: "Žádné", bracelet: "Náramek", bangles: "Víc náramků", watch: "Hodinky" }
+    group: jewelry
+    order: 5
+    prompt:
+      natural:
+        bracelet: "a bracelet"
+        bangles: "stacked bangles on the wrist"
+        watch: "a wristwatch"
+      booru:
+        bracelet: "bracelet"
+        bangles: "bangle, bracelet"
+        watch: "wristwatch, watch"
+
+  rings:
+    layer: prompt
+    type: discrete
+    options: [none, single, many]
+    default: none
+    label: { cs: "Prsteny", en: "Rings" }
+    option_labels:
+      cs: { none: "Žádné", single: "Jeden", many: "Víc" }
+    group: jewelry
+    order: 6
+    prompt:
+      natural: { single: "a ring on the finger", many: "multiple rings on the fingers" }
+      booru:   { single: "ring", many: "multiple rings, ring" }
+
+  glasses:
+    layer: prompt
+    type: discrete
+    options: [none, glasses, round, sunglasses]
+    default: none
+    label: { cs: "Brýle", en: "Glasses" }
+    option_labels:
+      cs: { none: "Žádné", glasses: "Dioptrické", round: "Kulaté", sunglasses: "Sluneční" }
+    group: jewelry
+    order: 7
+    face_pass: true
+    prompt:
+      natural:
+        glasses: "wearing glasses"
+        round: "wearing round glasses"
+        sunglasses: "wearing sunglasses"
+      booru:
+        glasses: "glasses"
+        round: "round eyewear, glasses"
+        sunglasses: "sunglasses"
+
+  # =================================================================== póza
+  pose:
+    layer: control
+    type: discrete
+    # Volby musí sedět na data/poses.yaml — hlídá to start API i test.
+    # Když atribut v receptu není, platí výchozí póza presetu.
+    options: [standing, hand_on_hip, arms_crossed, walking, sitting, three_quarter]
+    default: standing
+    label: { cs: "Póza", en: "Pose" }
+    option_labels:
+      cs: { standing: "Stojí", hand_on_hip: "Ruka v bok", arms_crossed: "Založené ruce", walking: "Jde", sitting: "Sedí", three_quarter: "Po kolena" }
+    group: scene
+
+# UI taby v editoru (§9.2). Atribut se do tabu dostane přes pole `group`.
+#   face_pass — fragmenty skupiny jdou i do detailního průchodu obličeje
+#   guard     — váha v identity_guard; 0 = podobnost neohrožuje
+groups:
+  - { id: subject, label: { cs: "Základ",   en: "Basics" } }
+  - { id: body,    label: { cs: "Postava",  en: "Body" },    guard: 0 }
+  - { id: hair,    label: { cs: "Vlasy",    en: "Hair" },    face_pass: true, guard: 0.5 }
+  - { id: eyes,    label: { cs: "Oči",      en: "Eyes" },    face_pass: true }
+  - { id: lips,    label: { cs: "Rty",      en: "Lips" },    face_pass: true }
+  - { id: nose,    label: { cs: "Nos",      en: "Nose" },    face_pass: true }
+  - { id: skin,    label: { cs: "Pleť",     en: "Skin" },    face_pass: true }
+  - { id: makeup,  label: { cs: "Líčení",   en: "Makeup" },  face_pass: true, guard: 0.5 }
+  - { id: shape,   label: { cs: "Tvar",     en: "Shape" },   face_pass: true }
+  - { id: outfit,  label: { cs: "Oblečení", en: "Outfit" },  guard: 0 }
+  - { id: jewelry, label: { cs: "Šperky",   en: "Jewelry" }, guard: 0 }
+  - { id: scene,   label: { cs: "Póza",     en: "Pose" },    guard: 0 }
+
+# Pořadí skupin v promptu. Co je dřív, má větší váhu — proto postava
+# a pleť před detaily a šperky až na konci.
+prompt_order: [subject, body, skin, hair, eyes, lips, nose, shape, makeup, outfit, jewelry, scene]
+
+# Ochrana identity (§12): vážený součet odchylek přes atributy.
 # Měkký limit — varování v UI, ne tvrdý blok.
 identity_guard:
   warn_threshold: 3.0

@@ -6,6 +6,7 @@
   "type": "object",
   "required": ["id", "version", "category", "checkpoint", "profile", "prompt_dialect", "prompt_template", "identity", "sampler", "license_tier"],
   "additionalProperties": false,
+  "dependentRequired": { "face_detail": ["pose"] },
   "properties": {
     "id": {
       "type": "string",
@@ -58,12 +59,12 @@
     },
     "prompt_template": {
       "type": "string",
-      "description": "Placeholdery: {subject} {attrs} {quality} {trigger}. {trigger} je trigger token user LoRA — když LoRA není, nahradí se prázdným řetězcem."
+      "description": "Zástupky: {subject} {attrs} {pose} {quality} {trigger}. {subject} skládá atributová tabulka (pohlaví, věk, původ), {pose} je popis pózy z data/poses.yaml. {trigger} je trigger token user LoRA — když LoRA není, nahradí se prázdným řetězcem."
     },
     "negative_template": {
       "type": "string",
       "default": "",
-      "description": "Placeholder {nsfw_lock} se rozvine na sdílený NSFW negative blok, když je nsfw_negative_lock true."
+      "description": "Zástupka {nsfw_lock} se rozvine na sdílený NSFW negative blok, když je nsfw_negative_lock true. {attrs_neg} jsou negativy zvolených atributů; když v šabloně chybí, připojí se na konec."
     },
     "identity": {
       "type": "object",
@@ -96,6 +97,38 @@
           "weight": { "type": "number", "minimum": 0.0, "maximum": 2.0 },
           "start": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
           "end": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 }
+        }
+      }
+    },
+    "pose": {
+      "type": "object",
+      "required": ["default", "weight"],
+      "additionalProperties": false,
+      "description": "Celotělová kompozice podle knihovny póz (data/poses.yaml). API z kostry nakreslí hint pro openpose ControlNet a z téže kostry odvodí, kde je hlava: identita se omezí na ni a face_detail ji dorenderuje. Preset s pose nemá mít controlnet depth z fotky — ten by vnutil kompozici selfie.",
+      "properties": {
+        "default": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Klíč z data/poses.yaml. Recept ho přebije atributem pose."
+        },
+        "weight": { "type": "number", "minimum": 0.0, "maximum": 2.0 },
+        "start": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
+        "end": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 }
+      }
+    },
+    "face_detail": {
+      "type": "object",
+      "required": ["denoise", "prompt_template"],
+      "additionalProperties": false,
+      "description": "Druhý průchod nad výřezem hlavy: výřez se zvětší, přerenderuje s identitou a vlepí zpět. Vyžaduje pose — bez něj není známo, kde hlava je.",
+      "properties": {
+        "denoise": { "type": "number", "minimum": 0.1, "maximum": 0.9 },
+        "steps": { "type": "integer", "minimum": 1, "maximum": 150, "description": "Výchozí: sampler.steps." },
+        "size": { "type": "integer", "minimum": 512, "maximum": 1536, "multipleOf": 64, "default": 1024 },
+        "identity_weight": { "type": "number", "minimum": 0.0, "maximum": 1.5, "description": "Výchozí: identity.weight." },
+        "prompt_template": {
+          "type": "string",
+          "description": "Zástupky jako prompt_template; {attrs} tu nese jen atributy hlavy (skupiny s face_pass)."
         }
       }
     },

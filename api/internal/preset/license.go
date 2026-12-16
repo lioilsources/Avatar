@@ -209,6 +209,16 @@ func (r *LicenseRegistry) EffectiveTier(p *Preset) (Tier, error) {
 		tier = stricter(tier, ref.Tier)
 	}
 
+	// Póza z knihovny jede přes openpose ControlNet, i když ho preset
+	// v poli controlnet nemá.
+	if p.Pose != nil {
+		ref, err := r.ResolveControlNet("openpose")
+		if err != nil {
+			return TierBlocked, err
+		}
+		tier = stricter(tier, ref.Tier)
+	}
+
 	if p.Identity.Method == "ipadapter" {
 		ref, err := r.ResolveIPAdapter()
 		if err != nil {

@@ -30,3 +30,6 @@ build/
 .flutter-plugins-dependencies
 lib/**/secrets.dart
 # devconv:end
+
+# Běhová data nástrojů z bin/ (rendery s tváří skutečného člověka)
+run/

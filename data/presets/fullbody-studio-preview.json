@@ -1,0 +1,38 @@
+{
+  "id": "fullbody-studio-preview",
+  "version": 1,
+  "category": "realistic",
+  "label": { "cs": "Postava ve studiu (náhled)", "en": "Full body studio (preview)" },
+  "checkpoint": "realvis_xl_v5",
+  "profile": "preview",
+  "prompt_dialect": "natural",
+  "loras": [
+    { "name": "sdxl_lightning_8step", "weight": 1.0 },
+    { "name": "$user_lora", "weight": 0.7, "optional": true }
+  ],
+  "prompt_template": "professional fashion photograph of {subject}, {trigger}, {pose}, {attrs}, seamless light grey studio backdrop, soft diffused key light, {quality}",
+  "negative_template": "{nsfw_lock}, {attrs_neg}, blurry, deformed, bad anatomy, extra limbs, cropped, multiple people, watermark, text",
+  "identity": { "method": "ipadapter", "weight": 0.55, "start": 0.0, "end": 0.8 },
+  "pose": { "default": "standing", "weight": 0.85, "start": 0.0, "end": 0.65 },
+  "face_detail": {
+    "denoise": 0.5,
+    "steps": 4,
+    "size": 768,
+    "identity_weight": 0.85,
+    "prompt_template": "close-up portrait photograph of {subject}, {trigger}, {attrs}, detailed face, soft diffused key light, {quality}"
+  },
+  "sampler": { "name": "dpmpp_sde", "scheduler": "karras", "steps": 8, "cfg": 2.0 },
+  "resolution": { "width": 704, "height": 1024 },
+  "supports_attrs": [
+    "gender", "age", "ethnicity", "build", "height", "shoulders",
+    "bust", "hips", "glutes", "tattoos", "skin_tone", "freckles",
+    "beard", "hair_style", "bangs", "hair_color", "hair_accent", "hair_dye",
+    "eye_color", "eye_size", "eyebrows", "lips_fullness", "nose_width", "jaw_width",
+    "makeup", "lipstick", "nails", "mood", "outfit", "outfit_color",
+    "outfit_material", "outfit_vibe", "footwear", "headwear", "jewelry_metal", "earrings",
+    "piercings", "necklace", "bracelets", "rings", "glasses", "pose"
+  ],
+  "nsfw_negative_lock": true,
+  "face_restore": 0.0,
+  "license_tier": "safe"
+}

@@ -3,7 +3,9 @@
 Flutter (Android + iOS) + Go API + ComfyUI na DGX Sparku.
 Plán a rozhodnutí: [`AVATAR_PLAN.md`](AVATAR_PLAN.md).
 
-**Stav: Fáze 0 + Fáze 1 (LoRA track) hotové a ověřené na reálné GPU.**
+**Stav: Fáze 0 + Fáze 1 (LoRA track) hotové a ověřené na reálné GPU.
+Celá postava s atributy vzhledu: kód a testy hotové, na GPU zatím neověřené**
+([`docs/postava.md`](docs/postava.md)).
 
 ```
 foto → quality gate on-device → upload ─┬─ instant track: SDXL + IP-Adapter + depth ControlNet → portrét (sekundy)
@@ -18,21 +20,27 @@ foto → quality gate on-device → upload ─┬─ instant track: SDXL + IP-Ad
 ```
 data/                     datové soubory — na těch stojí všechno ostatní
   licenses.yaml           licenční registr: co se smí použít (vynucené v kódu)
-  attributes.yaml         mapovací tabulka atributů (vrstvy geometry/mask/prompt)
+  attributes.yaml         slovník atributů (vrstvy geometry/mask/prompt/control, dialekty natural/booru)
+  poses.yaml              knihovna póz pro celou postavu (kostry OpenPose)
   presets/_schema.json    JSON schema presetu
   presets/*.json          presety
-  workflows/*.api.json    vygenerované referenční ComfyUI grafy (make workflows)
+  workflows/*.api.json    vygenerované referenční ComfyUI grafy (make workflows) + PNG koster
 
 api/                      Go backend (chi)
   cmd/avatar-api          vstupní bod
   internal/preset         preset store, hot-reload, licenční vynucení
-  internal/attrs          atributová tabulka, překlad na prompt fragmenty
+  internal/attrs          atributová tabulka, překlad na prompt fragmenty a negativy
+  internal/pose           knihovna póz, kreslení koster, výřez hlavy
   internal/comfy          ComfyUI klient + builder workflow grafu
   internal/face           identita (face_v1 / face_v2)
   internal/train          fronta q:train, trénink LoRA, mazání (GDPR)
   internal/recipe         recept jako objekt první třídy
   internal/store          joby a výsledky (in-memory, TTL)
   tools/dumpworkflow      export grafů do data/workflows
+
+bin/
+  check-workflows         grafy z data/workflows proti /object_info běžícího ComfyUI
+  verify-fullbody         sada renderů celé postavy → run/verify-fullbody/index.html
 
 scripts/
   train_lora_sdxl.py      trenér per-user LoRA (běží na Sparku)
@@ -42,7 +50,7 @@ scripts/
 app/                      Flutter
   lib/services/quality_gate.dart   kontrola fotky před uploadem
   lib/services/api_client.dart     REST + SSE
-  lib/screens/                     upload + výsledek
+  lib/screens/                     upload, editor vzhledu, výsledek
 ```
 
 ---
@@ -93,8 +101,8 @@ curl -s localhost:8092/health | jq
 | metoda | cesta | |
 |---|---|---|
 | `GET` | `/health` | stav včetně dostupnosti ComfyUI |
-| `GET` | `/v1/presets` | katalog — filtrovaný podle licenčního tieru |
-| `GET` | `/v1/attributes` | atributová tabulka pro UI |
+| `GET` | `/v1/presets` | katalog — filtrovaný podle licenčního tieru; celotělové presety mají `pose` |
+| `GET` | `/v1/attributes` | atributy pro editor: typ, skupina, volby, české názvy (bez prompt fragmentů) |
 | `POST` | `/v1/faces` | multipart `photos` → `face_id` |
 | `GET` | `/v1/faces/{id}` | |
 | `DELETE` | `/v1/faces/{id}` | maže i odvozená data včetně LoRA (GDPR) |
@@ -139,6 +147,17 @@ Identita drží — výsledek je poznatelně tentýž člověk.
 
 ## Co je hotové a co ne
 
+### Celá postava (2026-12)
+
+Hotové: slovník 42 atributů, 6 póz, 3 presety (`fullbody-studio`,
+`fullbody-studio-preview`, `fullbody-anime`), graf s pózou, maskou identity
+a průchodem obličeje, editor vzhledu v appce, testy.
+
+**Neověřené: žádný render na GPU.** Váhy jsou výchozí odhady. Ověření:
+`bin/verify-fullbody` přes broker, viz [`docs/postava.md`](docs/postava.md).
+Explicitní obsah, spodní prádlo a plavky jsou vynechané záměrně (tvář
+skutečného člověka); věk nabízí jen dospělé.
+
 ### Fáze 1 — trénink LoRA
 
 Konfigurace: 4 fotky, rank 16, 1000 kroků, 768 px, bf16.
@@ -179,7 +198,7 @@ kombinace IP-Adapter + LoRA vypadá nejlíp. To podporuje předpoklad plánu,
 **Není (podle plánu později):**
 - MediaPipe analýza, TPS warp, masky, inpaint → Fáze 2
 - Postgres (dnes in-memory), auth, kredity, IAP
-- editor s slidery → Fáze 3
+- editor s posuvníky na výsledkové obrazovce (dnes jen před renderem) → Fáze 3
 
 Atributy vrstev `geometry` a `mask` dnes jedou jen přes prompt.
 API to přiznává v odpovědi polem `degraded_attrs` — příjemce má vědět,

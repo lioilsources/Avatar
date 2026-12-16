@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/ol1n/avatar/api/internal/comfy"
 	"github.com/ol1n/avatar/api/internal/config"
 	"github.com/ol1n/avatar/api/internal/face"
+	"github.com/ol1n/avatar/api/internal/pose"
 	"github.com/ol1n/avatar/api/internal/preset"
 	"github.com/ol1n/avatar/api/internal/recipe"
 	"github.com/ol1n/avatar/api/internal/store"
@@ -31,6 +33,7 @@ type API struct {
 	cfg     *config.Config
 	presets *preset.Store
 	table   *attrs.Table
+	poses   *pose.Library
 	faces   *face.Store
 	recipes *recipe.Store
 	jobs    *store.Jobs
@@ -40,11 +43,12 @@ type API struct {
 	renderQ chan renderTask
 }
 
-func New(cfg *config.Config, presets *preset.Store, table *attrs.Table, comfyClient *comfy.Client, trainCfg train.Config) *API {
+func New(cfg *config.Config, presets *preset.Store, table *attrs.Table, poses *pose.Library, comfyClient *comfy.Client, trainCfg train.Config) *API {
 	a := &API{
 		cfg:     cfg,
 		presets: presets,
 		table:   table,
+		poses:   poses,
 		faces:   face.NewStore(),
 		recipes: recipe.NewStore(),
 		jobs:    store.NewJobs(cfg.JobTTL),
@@ -134,6 +138,11 @@ type presetDTO struct {
 	Profile       string            `json:"profile"`
 	LicenseTier   string            `json:"license_tier"`
 	Resolution    preset.Resolution `json:"resolution"`
+
+	// Pose je výchozí póza celotělového presetu. Prázdné = portrét.
+	// Klient podle toho pozná, že má smysl nabízet postavu a oblečení,
+	// a jakou pózu ukázat jako předvolenou.
+	Pose string `json:"pose,omitempty"`
 }
 
 func (a *API) listPresets(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +152,7 @@ func (a *API) listPresets(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]presetDTO, 0, len(list))
 	for _, p := range list {
-		out = append(out, presetDTO{
+		dto := presetDTO{
 			ID:            p.ID,
 			Version:       p.Version,
 			Category:      p.Category,
@@ -152,15 +161,50 @@ func (a *API) listPresets(w http.ResponseWriter, r *http.Request) {
 			Profile:       p.Profile,
 			LicenseTier:   string(p.EffectiveTier()),
 			Resolution:    p.Res(),
-		})
+		}
+		if p.Pose != nil {
+			dto.Pose = p.Pose.Default
+		}
+		out = append(out, dto)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"presets": out})
 }
 
+// attributeDTO je atribut tak, jak ho potřebuje editor: co nabídnout
+// a jak to pojmenovat. Prompt fragmenty, masky a váhy jsou vnitřek
+// serveru a klientovi se neposílají.
+type attributeDTO struct {
+	Layer        attrs.Layer                  `json:"layer"`
+	Type         attrs.Kind                   `json:"type"`
+	Group        string                       `json:"group"`
+	Order        int                          `json:"order"`
+	Label        map[string]string            `json:"label"`
+	Range        []float64                    `json:"range,omitempty"`
+	Default      any                          `json:"default"`
+	Options      []string                     `json:"options,omitempty"`
+	OptionLabels map[string]map[string]string `json:"option_labels,omitempty"`
+	Max          int                          `json:"max,omitempty"`
+}
+
 func (a *API) getAttributes(w http.ResponseWriter, r *http.Request) {
+	out := make(map[string]attributeDTO, len(a.table.Attributes))
+	for name, at := range a.table.Attributes {
+		out[name] = attributeDTO{
+			Layer:        at.Layer,
+			Type:         at.Type,
+			Group:        at.Group,
+			Order:        at.Order,
+			Label:        at.Label,
+			Range:        at.Range,
+			Default:      at.Default,
+			Options:      at.Options,
+			OptionLabels: at.OptionLabels,
+			Max:          at.Max,
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":        a.table.Version,
-		"attributes":     a.table.Attributes,
+		"attributes":     out,
 		"groups":         a.table.Groups,
 		"identity_guard": a.table.IdentityGuard,
 	})
@@ -352,14 +396,17 @@ func (a *API) createRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Vrstvy geometry a mask nemají ve Fázi 0 vykonavatele. Prompt fallback
+	// Vrstvy geometry a mask zatím nemají vykonavatele. Prompt fallback
 	// sice něco udělá, ale slabě — ať klient ví, že to zatím není ono.
+	// Vrstvy prompt a control (póza) se vynucují naplno.
 	var degraded []string
 	for name := range req.Attrs {
-		if at, ok := a.table.Get(name); ok && at.Layer != attrs.LayerPrompt {
+		at, ok := a.table.Get(name)
+		if ok && (at.Layer == attrs.LayerGeometry || at.Layer == attrs.LayerMask) {
 			degraded = append(degraded, name)
 		}
 	}
+	sort.Strings(degraded)
 
 	seed := int64(0)
 	if req.Seed != nil {
@@ -407,7 +454,7 @@ func (a *API) createRender(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(degraded) > 0 {
 		resp["degraded_attrs"] = degraded
-		resp["degraded_note"] = "atributy vrstev geometry/mask jedou ve Fázi 0 jen přes prompt — přesné vynucení přijde ve Fázi 2"
+		resp["degraded_note"] = "atributy vrstev geometry/mask jedou zatím jen přes prompt — přesné vynucení přijde ve Fázi 2"
 	}
 	if score := a.table.GuardScore(req.Attrs); score > a.table.IdentityGuard.WarnThreshold {
 		resp["identity_warning"] = fmt.Sprintf(
