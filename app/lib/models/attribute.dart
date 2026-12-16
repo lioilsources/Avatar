@@ -156,6 +156,10 @@ class Look {
 
   Look copy() => Look(_values);
 
+  /// Povinné atributy presetu, které recept ještě nezvolil.
+  List<String> missingRequired(Preset p) =>
+      p.requiredAttrs.where((id) => !_values.containsKey(id)).toList();
+
   String? discrete(String id) => _values[id] as String?;
   double? number(String id) => (_values[id] as num?)?.toDouble();
   List<String> multi(String id) =>

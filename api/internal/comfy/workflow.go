@@ -288,22 +288,26 @@ func Build(in BuildInput) (Graph, map[string]string, error) {
 		// U celé postavy se identita omezí na oblast hlavy. Bez masky
 		// táhne plus-face celý obrázek k detailu obličeje a pere se
 		// s promptem o postavu a oblečení.
-		if faceBox != nil {
+		maskBox := faceBox
+		if maskBox == nil && p.Identity.HeadMask > 0 {
+			maskBox = headMaskBox(res, p.Identity.HeadMask)
+		}
+		if maskBox != nil {
 			g["43"] = Node{
 				ClassType: "SolidMask",
 				Inputs:    map[string]any{"value": 0.0, "width": res.Width, "height": res.Height},
 			}
 			g["44"] = Node{
 				ClassType: "SolidMask",
-				Inputs:    map[string]any{"value": 1.0, "width": faceBox.Size, "height": faceBox.Size},
+				Inputs:    map[string]any{"value": 1.0, "width": maskBox.Size, "height": maskBox.Size},
 			}
 			g["45"] = Node{
 				ClassType: "MaskComposite",
 				Inputs: map[string]any{
 					"destination": link("43", 0),
 					"source":      link("44", 0),
-					"x":           faceBox.X,
-					"y":           faceBox.Y,
+					"x":           maskBox.X,
+					"y":           maskBox.Y,
 					"operation":   "add",
 				},
 				Meta: &NodeMeta{Title: "maska hlavy"},
@@ -505,7 +509,10 @@ func Build(in BuildInput) (Graph, map[string]string, error) {
 		}
 		// Prolnutí do ztracena: okraj výřezu zůstane z base renderu,
 		// jinak by kolem hlavy byl vidět čtverec.
-		feather := max(faceBox.Size/8, 8)
+		// Široké prolnutí: průchod obličeje přegeneruje i kus pozadí kolem
+		// hlavy a při úzkém přechodu (1/8) byl na GPU vidět světlejší čtverec.
+		// Střed výřezu (polovina strany) zůstává plně z průchodu obličeje.
+		feather := max(faceBox.Size/4, 16)
 		g["98"] = Node{
 			ClassType: "SolidMask",
 			Inputs:    map[string]any{"value": 1.0, "width": faceBox.Size, "height": faceBox.Size},
@@ -699,4 +706,11 @@ func tidy(s string) string {
 		}
 	}
 	return strings.Join(out, ", ")
+}
+
+// headMaskBox je čtverec hlavy u portrétu: vodorovně uprostřed, horní
+// okraj v osmině výšky (headshot má nad hlavou jen kousek místa).
+func headMaskBox(res preset.Resolution, frac float64) *pose.Box {
+	size := int(float64(res.Width) * frac)
+	return &pose.Box{X: (res.Width - size) / 2, Y: res.Height / 8, Size: size}
 }

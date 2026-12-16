@@ -116,6 +116,13 @@ func (a *API) createRender(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for _, name := range p.RequiredAttrs {
+		at, ok := a.table.Get(name)
+		if v, set := req.Attrs[name]; !set || (ok && !at.Changed(v)) {
+			writeErr(w, http.StatusBadRequest, "preset "+p.ID+" vyžaduje atribut "+name)
+			return
+		}
+	}
 	if !a.renderQuota(w, r) {
 		return
 	}

@@ -1,6 +1,6 @@
 {
   "id": "fullbody-studio-preview",
-  "version": 1,
+  "version": 2,
   "category": "realistic",
   "label": { "cs": "Postava ve studiu (náhled)", "en": "Full body studio (preview)" },
   "checkpoint": "realvis_xl_v5",
@@ -23,6 +23,7 @@
   },
   "sampler": { "name": "dpmpp_sde", "scheduler": "karras", "steps": 8, "cfg": 2.0 },
   "resolution": { "width": 704, "height": 1024 },
+  "required_attrs": ["gender"],
   "supports_attrs": [
     "gender", "age", "ethnicity", "build", "height", "shoulders",
     "bust", "hips", "glutes", "tattoos", "skin_tone", "freckles",

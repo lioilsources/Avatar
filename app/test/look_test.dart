@@ -188,4 +188,24 @@ void main() {
       expect(edited.count, 2);
     });
   });
+
+  test('povinné pohlaví chybí, dokud ho recept nezvolí', () {
+    final p = Preset(
+      id: 'fullbody',
+      version: 1,
+      category: 'realistic',
+      label: const {'cs': 'Postava'},
+      supportsAttrs: const ['gender', 'pose'],
+      requiredAttrs: const ['gender'],
+      profile: 'final',
+      licenseTier: 'safe',
+      pose: 'standing',
+    );
+    final look = Look();
+    expect(look.missingRequired(p), ['gender']);
+    look.setDiscrete('gender', 'man', 'unspecified');
+    expect(look.missingRequired(p), isEmpty);
+    look.setDiscrete('gender', 'unspecified', 'unspecified');
+    expect(look.missingRequired(p), ['gender']);
+  });
 }

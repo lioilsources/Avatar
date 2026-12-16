@@ -615,6 +615,9 @@ func article(s string) string {
 	return "a"
 }
 
+// Changed říká, jestli hodnota není výchozí (pro povinné atributy presetu).
+func (a *Attribute) Changed(val any) bool { return a.changed(val) }
+
 // changed říká, jestli se hodnota liší od výchozí natolik, že se projeví.
 func (a *Attribute) changed(val any) bool {
 	switch a.Type {

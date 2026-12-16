@@ -139,3 +139,26 @@ func TestResDefaults(t *testing.T) {
 		t.Fatalf("rozlišení = %d, čekáno 768", r.Width)
 	}
 }
+
+// Celá postava bez zvoleného pohlaví na GPU volila tělo sama (mužská tvář
+// na ženské postavě). Povinné atributy musí preset i podporovat.
+func TestFullBodyPresetsRequireGender(t *testing.T) {
+	s := newTestStore(t)
+	for _, p := range s.List(false) {
+		for _, a := range p.RequiredAttrs {
+			if !p.Supports(a) {
+				t.Errorf("preset %s vyžaduje %q, ale nepodporuje ho", p.ID, a)
+			}
+		}
+		if p.Pose == nil {
+			continue
+		}
+		required := false
+		for _, a := range p.RequiredAttrs {
+			required = required || a == "gender"
+		}
+		if !required {
+			t.Errorf("celotělový preset %s nemá povinné pohlaví", p.ID)
+		}
+	}
+}

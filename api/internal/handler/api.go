@@ -173,6 +173,7 @@ type presetDTO struct {
 	Category      string            `json:"category"`
 	Label         map[string]string `json:"label,omitempty"`
 	SupportsAttrs []string          `json:"supports_attrs"`
+	RequiredAttrs []string          `json:"required_attrs,omitempty"`
 	Profile       string            `json:"profile"`
 	LicenseTier   string            `json:"license_tier"`
 	Resolution    preset.Resolution `json:"resolution"`
@@ -196,6 +197,7 @@ func (a *API) listPresets(w http.ResponseWriter, r *http.Request) {
 			Category:      p.Category,
 			Label:         p.Label,
 			SupportsAttrs: p.SupportsAttrs,
+			RequiredAttrs: p.RequiredAttrs,
 			Profile:       p.Profile,
 			LicenseTier:   string(p.EffectiveTier()),
 			Resolution:    p.Res(),

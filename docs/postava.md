@@ -52,6 +52,8 @@ tagové modely (Illustrious) booru tagy. Preset volí dialekt polem
 
 ### Subjekt
 
+Pohlaví je u celé postavy povinné (`required_attrs` presetu, bez něj API vrací 400). Bez něj si model tělo volil sám a na GPU dal mužskou tvář ze selfie na ženskou postavu. Appka u celé postavy ukáže volbu pohlaví přímo nad tlačítkem Vytvořit.
+
 `{subject}` se skládá z pohlaví, věku a původu:
 
 - natural: `a 35 year old African woman`

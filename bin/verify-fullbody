@@ -161,6 +161,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--comfy", default=os.environ.get("AVATAR_COMFY_URL", "http://127.0.0.1:18188"))
     ap.add_argument("--ssh-host", default=os.environ.get("SPARK", "spark"))
+    ap.add_argument("--gender", default="man",
+                    help="pohlaví pro celou postavu, kde ho případ neurčuje (preset ho vyžaduje)")
     ap.add_argument("--only", help="jen případy, jejichž id obsahuje tento text")
     args = ap.parse_args()
 
@@ -242,6 +244,8 @@ def main():
         for cid, preset, attrs in CASES:
             if args.only and args.only not in cid:
                 continue
+            if preset.startswith("fullbody") and "gender" not in attrs:
+                attrs = {**attrs, "gender": args.gender}
             fname = f"{cid}.png"
             dest = os.path.join(args.out, fname)
             entry = {"id": cid, "preset": preset, "attrs": attrs, "file": fname}

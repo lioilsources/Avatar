@@ -78,7 +78,11 @@
         },
         "weight": { "type": "number", "minimum": 0.0, "maximum": 1.5 },
         "start": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0 },
-        "end": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 }
+        "end": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 },
+        "head_mask": {
+          "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0,
+          "description": "Portrét: omezí identitu na čtverec hlavy (podíl šířky obrázku, uprostřed nahoře). 0 = bez masky. Bez ní plus-face přenese ze selfie i pozadí a oblečení."
+        }
       }
     },
     "controlnet": {
@@ -151,6 +155,12 @@
         "width": { "type": "integer", "minimum": 512, "maximum": 2048 },
         "height": { "type": "integer", "minimum": 512, "maximum": 2048 }
       }
+    },
+    "required_attrs": {
+      "type": "array",
+      "default": [],
+      "items": { "type": "string" },
+      "description": "Podmnožina supports_attrs, kterou recept musí zvolit jinak než výchozí hodnotou. Bez ní API render odmítne (400)."
     },
     "supports_attrs": {
       "type": "array",

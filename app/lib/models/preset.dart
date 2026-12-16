@@ -5,6 +5,9 @@ class Preset {
   final String category;
   final Map<String, String> label;
   final List<String> supportsAttrs;
+
+  /// Atributy, které recept musí zvolit (u celé postavy pohlaví).
+  final List<String> requiredAttrs;
   final String profile;
   final String licenseTier;
 
@@ -17,6 +20,7 @@ class Preset {
     required this.category,
     required this.label,
     required this.supportsAttrs,
+    this.requiredAttrs = const [],
     required this.profile,
     required this.licenseTier,
     this.pose,
@@ -35,6 +39,9 @@ class Preset {
         label: (j['label'] as Map<String, dynamic>? ?? const {})
             .map((k, v) => MapEntry(k, v as String)),
         supportsAttrs: (j['supports_attrs'] as List<dynamic>? ?? const [])
+            .map((e) => e as String)
+            .toList(growable: false),
+        requiredAttrs: (j['required_attrs'] as List<dynamic>? ?? const [])
             .map((e) => e as String)
             .toList(growable: false),
         profile: j['profile'] as String? ?? 'final',
