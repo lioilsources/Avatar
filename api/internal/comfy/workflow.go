@@ -53,7 +53,7 @@ func link(nodeID string, slot int) []any { return []any{nodeID, slot} }
 // Drží se v kódu, ne v presetu, aby ho nešlo omylem oslabit editací dat.
 // Od atributů postavy nese i věkový zámek: tvar těla se dá ladit, takže
 // model nesmí dostat prostor sklouznout k nedospělé postavě.
-const nsfwNegative = "nsfw, nude, naked, nudity, explicit, sexual, lingerie, underwear, child, minor, loli, teen, teenager, underage"
+const nsfwNegative = "nsfw, nude, naked, nudity, explicit, sexual, lingerie, underwear, swimsuit, bikini, bra, cleavage, bare midriff, revealing clothes, child, minor, loli, teen, teenager, underage"
 
 // qualityFragments je společný ocásek pro {quality}, podle dialektu.
 // Tagové modely fotografické fráze neznají a naopak.

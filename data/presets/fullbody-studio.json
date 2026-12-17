@@ -1,6 +1,6 @@
 {
   "id": "fullbody-studio",
-  "version": 2,
+  "version": 3,
   "category": "realistic",
   "label": { "cs": "Postava ve studiu", "en": "Full body studio" },
   "checkpoint": "realvis_xl_v5",

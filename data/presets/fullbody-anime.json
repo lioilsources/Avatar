@@ -1,6 +1,6 @@
 {
   "id": "fullbody-anime",
-  "version": 3,
+  "version": 4,
   "category": "anime",
   "label": { "cs": "Postava, anime", "en": "Full body anime" },
   "checkpoint": "illustrious_xl_v2.0",
@@ -10,7 +10,7 @@
     { "name": "$user_lora", "weight": 0.6, "optional": true }
   ],
   "prompt_template": "{quality}, {subject}, {trigger}, {pose}, {attrs}, simple background, grey background, soft lighting",
-  "negative_template": "{nsfw_lock}, {attrs_neg}, lowres, bad quality, worst quality, bad anatomy, bad hands, extra digits, sketch, jpeg artifacts, signature, watermark, artist name, multiple girls, multiple boys",
+  "negative_template": "{nsfw_lock}, {attrs_neg}, huge breasts, gigantic breasts, cleavage, no shirt, bare chest, revealing clothes, lowres, bad quality, worst quality, bad anatomy, bad hands, extra digits, sketch, jpeg artifacts, signature, watermark, artist name, multiple girls, multiple boys",
   "identity": { "method": "ipadapter", "weight": 0.5, "start": 0.0, "end": 0.8 },
   "pose": { "default": "standing", "weight": 0.8, "start": 0.0, "end": 0.6 },
   "face_detail": {

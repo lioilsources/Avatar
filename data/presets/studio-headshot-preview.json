@@ -1,6 +1,6 @@
 {
   "id": "studio-headshot-preview",
-  "version": 3,
+  "version": 4,
   "category": "realistic",
   "label": { "cs": "Studiový portrét (náhled)", "en": "Studio headshot (preview)" },
   "checkpoint": "sd_xl_base_1.0",
