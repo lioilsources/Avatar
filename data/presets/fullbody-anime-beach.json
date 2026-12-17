@@ -1,0 +1,38 @@
+{
+  "id": "fullbody-anime-beach",
+  "version": 1,
+  "category": "anime",
+  "label": { "cs": "Postava na pláži, anime", "en": "Full body beach anime" },
+  "checkpoint": "illustrious_xl_v2.0",
+  "profile": "final-stylized",
+  "prompt_dialect": "booru",
+  "loras": [
+    { "name": "$user_lora", "weight": 0.6, "optional": true }
+  ],
+  "prompt_template": "{quality}, {subject}, {trigger}, {pose}, {attrs}, beach, ocean, blue sky, summer, sunlight",
+  "negative_template": "{nsfw_lock}, {attrs_neg}, huge breasts, gigantic breasts, cleavage, no shirt, bare chest, revealing clothes, swimsuit, bikini, underwear, lowres, bad quality, worst quality, bad anatomy, bad hands, extra digits, sketch, jpeg artifacts, signature, watermark, artist name, multiple girls, multiple boys",
+  "identity": { "method": "ipadapter", "weight": 0.5, "start": 0.0, "end": 0.8 },
+  "pose": { "default": "standing", "weight": 0.8, "start": 0.0, "end": 0.6 },
+  "face_detail": {
+    "denoise": 0.4,
+    "steps": 20,
+    "size": 1024,
+    "identity_weight": 0.3,
+    "prompt_template": "{quality}, {subject}, {trigger}, portrait, close-up, face focus, {attrs}, detailed face, detailed eyes, beach, summer"
+  },
+  "sampler": { "name": "euler_ancestral", "scheduler": "normal", "steps": 28, "cfg": 5.5 },
+  "resolution": { "width": 832, "height": 1216 },
+  "required_attrs": ["gender"],
+  "supports_attrs": [
+    "gender", "age", "ethnicity", "build", "height", "shoulders",
+    "bust", "hips", "glutes", "tattoos", "skin_tone", "freckles",
+    "beard", "hair_style", "bangs", "hair_color", "hair_accent", "hair_dye",
+    "eye_color", "eye_size", "eyebrows", "lips_fullness", "nose_width", "jaw_width",
+    "makeup", "lipstick", "nails", "mood", "outfit", "outfit_color",
+    "outfit_material", "outfit_vibe", "footwear", "headwear", "jewelry_metal", "earrings",
+    "piercings", "necklace", "bracelets", "rings", "glasses", "pose"
+  ],
+  "nsfw_negative_lock": true,
+  "face_restore": 0.0,
+  "license_tier": "safe"
+}

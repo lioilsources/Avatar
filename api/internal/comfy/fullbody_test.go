@@ -152,7 +152,7 @@ func TestEveryPresetKeepsLocksInNegative(t *testing.T) {
 	for _, id := range allPresetIDs(t) {
 		g, _ := buildPreset(t, id, func(in *BuildInput) { in.Recipe.Attrs = richAttrs() })
 		neg := negativePrompt(t, g)
-		for _, term := range []string{"nsfw", "nude", "explicit", "lingerie", "child", "minor", "teen", "underage"} {
+		for _, term := range []string{"nsfw", "nude", "explicit", "lingerie", "swimsuit", "bikini", "cleavage", "child", "minor", "teen", "underage"} {
 			if !strings.Contains(neg, term) {
 				t.Errorf("preset %s: negativ neobsahuje %q", id, term)
 			}
@@ -320,7 +320,7 @@ func TestFacePromptCarriesHeadAttrsOnly(t *testing.T) {
 		}
 	}
 	// Hlavní prompt naopak nese všechno, včetně pózy.
-	for _, want := range []string{"35 year old African woman", "full body shot, standing", "curvy hourglass figure", "evening gown", "high heels", "wide hips"} {
+	for _, want := range []string{"35 year old African woman", "full body shot, standing", "curvy hourglass figure", "evening gown", "high heel pumps", "wide hips"} {
 		if !strings.Contains(full, want) {
 			t.Errorf("hlavní prompt neobsahuje %q: %q", want, full)
 		}

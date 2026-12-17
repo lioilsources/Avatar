@@ -189,6 +189,8 @@ kostra (data/poses.yaml) ──► PNG kostry ──► openpose ControlNet ─�
 | `fullbody-studio` | RealVisXL V5 | fotorealistická postava, 832×1216 |
 | `fullbody-studio-preview` | RealVisXL V5 + Lightning 8 kroků | rychlý náhled, 704×1024 |
 | `fullbody-anime` | Illustrious XL v2.0, booru | kreslená postava |
+| `fullbody-beach` | RealVisXL V5, natural | postava na pláži v letním oblečení (plavky v negativu) |
+| `fullbody-anime-beach` | Illustrious XL v2.0, booru | kreslená postava na pláži |
 
 ---
 
@@ -240,3 +242,13 @@ Otevřené otázky:
 - Kostry kreslí vlastní kód, ne OpenPose preprocesor; ControlNet je může
   číst hůř.
 - Náhled na Lightningu má v průchodu obličeje jen 4 kroky.
+
+## Ukázky 17. 12. (GPU, 69 renderů)
+
+- Zámek obsahu (`nsfwNegative`) vylučuje i plavky, podprsenku, výstřih a odhalené břicho; anime presety navíc přehnaná prsa.
+- Gotika a boho mají neutrální popis, u mužů dřív dávaly šaty. Boho u muže pořád tíhne ke kimonu.
+- Booru `plus_size` je `chubby {sex}`; u mužů v anime to pořád vychází měkce.
+- Otevřené: Illustrious bez zvolené velikosti poprsí kreslí velká prsa, protože výchozí volba se do promptu nepíše. Řešení: u booru dialektu psát i výchozí `medium breasts` pro ženy.
+- Gangsta u ženy občas odhalí břicho i přes zámek.
+- Vousy u celé postavy (realistic) se z promptu neprojeví, když je selfie oholené; portrét je bere.
+

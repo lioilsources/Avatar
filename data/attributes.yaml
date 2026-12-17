@@ -172,7 +172,7 @@ attributes:
         slim: "slim, slender"
         athletic: "athletic, toned"
         curvy: "(curvy:1.2), narrow waist"
-        plus_size: "(plump:1.2), curvy"
+        plus_size: "(plump:1.2), chubby {sex}"
         muscular: "(muscular:1.2), muscular {sex}"
     negative:
       any:
@@ -244,7 +244,7 @@ attributes:
     order: 5
     prompt:
       natural: { narrow: "narrow hips, slim legs", wide: "wide hips, thick thighs" }
-      booru:   { narrow: "narrow hips", wide: "(wide hips:1.25), thick thighs" }
+      booru:   { narrow: "narrow hips", wide: "(wide hips:1.1)" }
     negative:
       any:
         narrow: "wide hips, thick thighs"
@@ -944,13 +944,19 @@ attributes:
   outfit:
     layer: prompt
     type: discrete
-    options: [any, casual, streetwear, business, knitwear, summer_dress, cocktail_dress, evening_gown, leather, punk, gothic, boho, sportswear]
+    options: [any, casual, beach_linen, beach_shorts, shirt_jeans, blazer_jeans, tank_top, miniskirt, streetwear, business, knitwear, summer_dress, cocktail_dress, evening_gown, leather, punk, neopunk, gangsta, gothic, boho, sportswear]
     default: any
     label: { cs: "Oblečení", en: "Outfit" }
     option_labels:
       cs:
         any: "Podle stylu"
         casual: "Ležérní"
+        beach_linen: "Lněné na pláž"
+        beach_shorts: "Šortky a tričko"
+        shirt_jeans: "Košile a džíny"
+        blazer_jeans: "Sako a džíny"
+        tank_top: "Tílko a kalhoty"
+        miniskirt: "Minisukně"
         streetwear: "Streetwear"
         business: "Oblek"
         knitwear: "Svetr"
@@ -959,6 +965,8 @@ attributes:
         evening_gown: "Večerní róba"
         leather: "Kůže"
         punk: "Punk"
+        neopunk: "Neopunk"
+        gangsta: "Gangsta"
         gothic: "Gotika"
         boho: "Boho"
         sportswear: "Sportovní"
@@ -967,6 +975,12 @@ attributes:
     prompt:
       natural:
         casual: "wearing a fitted t-shirt and jeans"
+        beach_linen: "wearing a loose white linen shirt over a tank top and light linen trousers, summer beach outfit"
+        beach_shorts: "wearing a relaxed t-shirt and knee-length shorts, summer beach outfit"
+        shirt_jeans: "wearing a button-up shirt and slim jeans"
+        blazer_jeans: "wearing a tailored blazer over a t-shirt and jeans"
+        tank_top: "wearing a fitted tank top and trousers"
+        miniskirt: "wearing a short skirt and a fitted top"
         streetwear: "wearing streetwear, an oversized hoodie and cargo pants"
         business: "wearing a tailored business suit, blazer and trousers"
         knitwear: "wearing a cozy knit sweater and jeans"
@@ -975,11 +989,19 @@ attributes:
         evening_gown: "wearing a luxurious floor-length evening gown"
         leather: "wearing a black leather jacket and leather pants"
         punk: "wearing a punk outfit, studded leather jacket, band t-shirt, ripped jeans"
-        gothic: "wearing a black gothic dress with lace details"
-        boho: "wearing a flowy bohemian maxi dress"
+        neopunk: "wearing a neo-punk techwear outfit, cropped jacket with neon trim, chrome accessories, cargo pants with straps"
+        gangsta: "wearing a hip hop gangsta outfit, oversized jersey, baggy jeans, thick gold chain, bandana"
+        gothic: "wearing a black gothic outfit with lace details"
+        boho: "wearing flowy bohemian clothes with a floral print"
         sportswear: "wearing athletic sportswear, a track jacket and leggings"
       booru:
         casual: "casual, t-shirt, jeans"
+        beach_linen: "white shirt, open shirt, tank top, linen pants, summer"
+        beach_shorts: "t-shirt, shorts, summer"
+        shirt_jeans: "collared shirt, button-up shirt, jeans"
+        blazer_jeans: "blazer, t-shirt, jeans"
+        tank_top: "tank top, pants"
+        miniskirt: "miniskirt, shirt"
         streetwear: "streetwear, hoodie, cargo pants"
         business: "business suit, blazer, formal, pants"
         knitwear: "sweater, knit sweater, jeans"
@@ -988,8 +1010,10 @@ attributes:
         evening_gown: "(evening gown:1.2), long dress, elegant"
         leather: "(leather jacket:1.2), leather pants, black leather"
         punk: "punk, leather jacket, spikes, torn jeans"
-        gothic: "gothic, black dress, lace, frills"
-        boho: "bohemian, long dress, floral print"
+        neopunk: "cyberpunk, techwear, neon trim, cropped jacket, chrome, straps, cargo pants"
+        gangsta: "hip hop fashion, oversized jersey, baggy pants, gold chain, bandana"
+        gothic: "gothic, black clothes, lace, frills"
+        boho: "bohemian, flowy clothes, floral print"
         sportswear: "sportswear, track jacket, leggings"
     negative:
       any:
@@ -1087,21 +1111,21 @@ attributes:
     default: any
     label: { cs: "Boty", en: "Footwear" }
     option_labels:
-      cs: { any: "Podle stylu", sneakers: "Tenisky", heels: "Podpatky", boots: "Kozačky", combat_boots: "Těžké boty", sandals: "Sandály", barefoot: "Naboso" }
+      cs: { any: "Podle stylu", sneakers: "Tenisky", heels: "Lodičky", boots: "Kozačky", combat_boots: "Těžké boty", sandals: "Sandály", barefoot: "Naboso" }
     group: outfit
     order: 5
     prompt:
       natural:
         sneakers: "sneakers"
-        heels: "high heels"
-        boots: "leather boots"
+        heels: "high heel pumps"
+        boots: "knee-high leather boots"
         combat_boots: "black combat boots"
         sandals: "sandals"
         barefoot: "barefoot"
       booru:
         sneakers: "sneakers"
-        heels: "high heels"
-        boots: "boots"
+        heels: "high heels, pumps"
+        boots: "knee boots"
         combat_boots: "combat boots, black boots"
         sandals: "sandals"
         barefoot: "barefoot"
