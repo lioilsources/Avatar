@@ -252,3 +252,10 @@ Otevřené otázky:
 - Gangsta u ženy občas odhalí břicho i přes zámek.
 - Vousy u celé postavy (realistic) se z promptu neprojeví, když je selfie oholené; portrét je bere.
 
+## Zesílení postavy 17. 12. (GPU, 11 renderů)
+
+- RealVis držel postavu z fotek a atributy těla skoro nebyly vidět. Natural fragmenty stavby, výšky, poprsí, boků a zadku mají teď váhy 1.2–1.3.
+- Ověřeno: velké a ploché poprsí jsou zřetelně odlišné, široké boky a plnoštíhlá postava u ženy viditelné, svalnatý a hubený muž taky.
+- Plnoštíhlý muž potřeboval i `heavyset overweight body, round belly`, samotné `plus-size full figure` je žensky laděné.
+- Vousy: změna oslabí identitu (`identity_scale: 0.6`), jinak ji dorenderování obličeje vrátí podle oholené selfie. Portrét dá plný plnovous, celá postava z oholené selfie zatím jen krátký vous.
+
