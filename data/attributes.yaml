@@ -163,11 +163,13 @@ attributes:
     order: 1
     prompt:
       natural:
-        slim: "slim slender build"
-        athletic: "athletic toned build"
-        curvy: "curvy hourglass figure"
-        plus_size: "plus-size full figure"
-        muscular: "muscular build"
+        # Váhy: RealVis jinak drží postavu z fotky a atribut skoro
+        # nepoznáš (GPU 17. 12.).
+        slim: "(slim slender build:1.2)"
+        athletic: "(athletic toned build:1.2)"
+        curvy: "(curvy hourglass figure:1.25)"
+        plus_size: "(plus-size full figure:1.3), (heavyset overweight body:1.3), round belly"
+        muscular: "(muscular build:1.3), broad chest"
       booru:
         slim: "slim, slender"
         athletic: "athletic, toned"
@@ -193,7 +195,7 @@ attributes:
     group: body
     order: 2
     prompt:
-      natural: { petite: "petite short stature", tall: "tall with long legs" }
+      natural: { petite: "(petite short stature:1.2)", tall: "(tall with long legs:1.2)" }
       booru:   { petite: "petite, short", tall: "tall, tall {sex}, long legs" }
 
   shoulders:
@@ -221,7 +223,10 @@ attributes:
     group: body
     order: 4
     prompt:
-      natural: { flat: "flat chest", small: "small bust", large: "large bust" }
+      natural:
+        flat: "(flat chest:1.2)"
+        small: "(small bust:1.2)"
+        large: "(large bust:1.3), full chest"
       booru:
         flat: "(flat chest:1.2)"
         small: "(small breasts:1.2)"
@@ -243,7 +248,7 @@ attributes:
     group: body
     order: 5
     prompt:
-      natural: { narrow: "narrow hips, slim legs", wide: "wide hips, thick thighs" }
+      natural: { narrow: "(narrow hips:1.2), slim legs", wide: "(wide hips:1.3), (thick thighs:1.2)" }
       booru:   { narrow: "narrow hips", wide: "(wide hips:1.1)" }
     negative:
       any:
@@ -261,7 +266,7 @@ attributes:
     group: body
     order: 6
     prompt:
-      natural: { small: "small flat buttocks", large: "large round buttocks" }
+      natural: { small: "(small flat buttocks:1.2)", large: "(large round buttocks:1.2)" }
       booru:   { small: "flat ass", large: "(large ass:1.25)" }
     negative:
       any:
@@ -821,12 +826,16 @@ attributes:
       identity_weight_override: 0.3
       feather: 8
       expand: 8
+    # Dorenderování obličeje s plnou identitou vrátí bradu z fotky
+    # (oholená selfie = bez plnovousu, GPU 17. 12.). Změna vousů proto
+    # identitu oslabí.
+    identity_scale: 0.6
     prompt:
       natural:
-        none: "clean shaven"
+        none: "(clean shaven:1.2)"
         stubble: "light stubble"
-        short_beard: "short trimmed beard"
-        full_beard: "full thick beard"
+        short_beard: "(short trimmed beard:1.2)"
+        full_beard: "(full thick beard:1.4), bearded"
         goatee: "goatee"
         moustache: "moustache"
       booru:
