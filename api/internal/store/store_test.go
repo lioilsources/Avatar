@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -396,5 +397,79 @@ func TestHubDeliversUpdates(t *testing.T) {
 		}
 	default:
 		t.Fatal("hub nic neposlal")
+	}
+}
+
+// TestTraitsMigrationKeepsOldFaces: databáze ze schématu 0001 s identitou
+// projde migrací 0002 a identita má rysy „ještě nedoběhlo“ (nil).
+func TestTraitsMigrationKeepsOldFaces(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initSQL, err := migrationsFS.ReadFile("migrations/0001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		string(initSQL),
+		`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`,
+		`INSERT INTO schema_migrations VALUES (1, '0001_init.sql', 0)`,
+		`INSERT INTO devices (id, token_hash, created_at) VALUES ('d1', 'h', 0)`,
+		`INSERT INTO faces (id, device_id, created_at, ref_crop) VALUES ('f1', 'd1', 0, '/s/f1/00.jpg')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = db.Close()
+
+	s, err := Open(ctx, path, func() time.Time { return time.Unix(0, 0) })
+	if err != nil {
+		t.Fatalf("migrace staré databáze: %v", err)
+	}
+	defer s.Close() //nolint:errcheck
+	f, err := s.GetFace(ctx, "d1", "f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Traits != nil {
+		t.Fatalf("stará identita má rysy %v", f.Traits)
+	}
+
+	if err := s.SetFaceTraits(ctx, "f1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ = s.GetFace(ctx, "d1", "f1"); f.Traits == nil || len(f.Traits) != 0 {
+		t.Fatalf("prázdná analýza = %#v, čekána prázdná mapa", f.Traits)
+	}
+	if err := s.SetFaceTraits(ctx, "f1", map[string]string{"gender": "man", "beard": "full_beard"}); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ = s.GetFace(ctx, "d1", "f1"); f.Traits["beard"] != "full_beard" || len(f.Traits) != 2 {
+		t.Fatalf("rysy = %v", f.Traits)
+	}
+	if err := s.SetFaceTraits(ctx, "nic", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rysy neexistující identity: %v", err)
+	}
+}
+
+func TestAnalyzeIsClaimedBeforeTraining(t *testing.T) {
+	s, c := open(t)
+	ctx := context.Background()
+	dev := device(t, s)
+	newFace(t, s, dev, "f1")
+	if err := s.CreateJob(ctx, &Job{ID: "t", DeviceID: dev, Type: TypeTrain, FaceID: "f1"}); err != nil {
+		t.Fatal(err)
+	}
+	c.advance(time.Second)
+	if err := s.CreateJob(ctx, &Job{ID: "a", DeviceID: dev, Type: TypeAnalyze, FaceID: "f1"}); err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.Claim(ctx, "w", []JobType{TypeTrain, TypeAnalyze})
+	if err != nil || j == nil || j.ID != "a" {
+		t.Fatalf("první přidělený job = %+v, %v", j, err)
 	}
 }

@@ -146,7 +146,18 @@ class AttributeCatalog {
 class Look {
   final Map<String, Object> _values;
 
-  Look([Map<String, Object>? values]) : _values = {...?values};
+  /// Atributy, na které uživatel sáhl. Rysy ze selfie je nepřepíšou.
+  final Set<String> _touched;
+
+  /// Atributy předvyplněné z rysů selfie, na které uživatel ještě nesáhl.
+  final Set<String> _prefilled;
+
+  Look([Map<String, Object>? values])
+      : _values = {...?values},
+        _touched = {},
+        _prefilled = {};
+
+  Look._(this._values, this._touched, this._prefilled);
 
   bool get isEmpty => _values.isEmpty;
   int get count => _values.length;
@@ -154,7 +165,44 @@ class Look {
   /// Tělo pole `attrs` pro `POST /v1/renders`.
   Map<String, dynamic> toJson() => Map<String, dynamic>.of(_values);
 
-  Look copy() => Look(_values);
+  Look copy() => Look._({..._values}, {..._touched}, {..._prefilled});
+
+  /// Zahodí předvyplněné volby, které uživatel nepotvrdil (jiné fotky).
+  void dropPrefilled() {
+    for (final id in _prefilled) {
+      if (!_touched.contains(id)) _values.remove(id);
+    }
+    _prefilled.clear();
+  }
+
+  /// Předvyplní volby z rysů přečtených ze selfie (`traits` z
+  /// `GET /v1/faces/{id}`). Jen u atributů, na které uživatel nesáhl.
+  ///
+  /// Stylizovaný preset dostane všechny rysy, které umí — podobu
+  /// z fotky neudrží a „podle fotky“ nevidí. Realistický jen povinné
+  /// (pohlaví), zbytek bere z fotky sám. Při změně stylu se staré
+  /// nepotvrzené předvyplnění zahodí a dosadí znovu pro nový preset.
+  void applyTraits(
+      Map<String, String> traits, AttributeCatalog catalog, Preset preset) {
+    dropPrefilled();
+
+    final stylized = preset.category != 'realistic';
+    final supported = preset.supportsAttrs.toSet();
+    traits.forEach((id, value) {
+      if (_touched.contains(id) || _values.containsKey(id)) return;
+      if (!supported.contains(id)) return;
+      if (!stylized && !preset.requiredAttrs.contains(id)) return;
+      final def = catalog.attributes[id];
+      if (def == null ||
+          def.type != AttrType.discrete ||
+          !def.options.contains(value) ||
+          value == def.defaultValue) {
+        return;
+      }
+      _values[id] = value;
+      _prefilled.add(id);
+    });
+  }
 
   /// Povinné atributy presetu, které recept ještě nezvolil.
   List<String> missingRequired(Preset p) =>
@@ -168,8 +216,14 @@ class Look {
   /// Nastaví diskrétní volbu. [fallback] je hodnota, která platí bez
   /// zásahu uživatele (výchozí volba, u pózy výchozí póza presetu) —
   /// její výběr atribut z receptu zase odebere.
+  ///
+  /// U předvyplněného atributu se i výchozí volba pošle výslovně — jinak
+  /// by ji server u stylizovaného presetu doplnil z fotky zpátky.
   void setDiscrete(String id, String value, String fallback) {
-    if (value == fallback) {
+    _touched.add(id);
+    if (value == fallback && _prefilled.contains(id)) {
+      _values[id] = value;
+    } else if (value == fallback) {
       _values.remove(id);
     } else {
       _values[id] = value;
@@ -179,6 +233,7 @@ class Look {
   void setNumber(AttributeDef def, double value) {
     // Zaokrouhlení na setiny: posuvník vrací šum v posledních řádech
     // a ten by dělal z téhož vzhledu jiný recept.
+    _touched.add(def.id);
     final rounded = (value * 100).round() / 100;
     if ((rounded - def.defaultNumber).abs() < 0.005) {
       _values.remove(def.id);
@@ -190,6 +245,7 @@ class Look {
   /// Přepne jednu volbu atributu typu multi. Vrací false, když by tím
   /// přetekl strop voleb — pak se nic nezmění.
   bool toggleMulti(AttributeDef def, String option) {
+    _touched.add(def.id);
     final current = [...multi(def.id)];
     if (current.contains(option)) {
       current.remove(option);
@@ -209,9 +265,14 @@ class Look {
   void retainSupported(Preset preset) {
     final supported = preset.supportsAttrs.toSet();
     _values.removeWhere((id, _) => !supported.contains(id));
+    _prefilled.removeWhere((id) => !supported.contains(id));
   }
 
-  void clear() => _values.clear();
+  void clear() {
+    _values.clear();
+    _touched.clear();
+    _prefilled.clear();
+  }
 
   /// Počet změn slovy: „1 změna“, „3 změny“, „5 změn“.
   String get countLabel => switch (count) {

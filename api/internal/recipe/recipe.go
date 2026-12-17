@@ -23,6 +23,11 @@ type Recipe struct {
 	Attrs         attrs.Vector `json:"attrs"`
 	Seed          int64        `json:"seed"`
 
+	// FromPhoto jsou atributy, které API doplnilo z rysů selfie (u
+	// stylizovaných presetů). Hodnoty už jsou v Attrs, takže rerender
+	// je zopakuje beze změny; tohle je jen záznam, odkud se vzaly.
+	FromPhoto []string `json:"from_photo,omitempty"`
+
 	// ModelHashes zaznamenává, čím se to vyrenderovalo. Bez toho nejde
 	// poznat, že rerender dal jiný výsledek kvůli změně modelu.
 	ModelHashes map[string]string `json:"model_hashes,omitempty"`

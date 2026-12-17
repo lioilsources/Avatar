@@ -115,6 +115,13 @@ func (a *API) createFace(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("identita vytvořena", "face_id", faceID, "photos", len(f.SourcePhotos))
 
+	// Čtení rysů ze selfie jde do fronty hned. Je to jen pomůcka pro
+	// stylizované presety — když se nezařadí, identita platí dál.
+	analyze := &store.Job{ID: uuid.NewString(), DeviceID: dev, Type: store.TypeAnalyze, FaceID: faceID}
+	if err := a.store.CreateJob(ctx, analyze); err != nil {
+		slog.Error("analýzu selfie se nepodařilo zařadit", "face_id", faceID, "err", err)
+	}
+
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"face_id":     f.ID,
 		"photos":      len(f.SourcePhotos),
@@ -158,6 +165,8 @@ func (a *API) getFace(w http.ResponseWriter, r *http.Request) {
 		"photos_pruned": !f.PhotosPrunedAt.IsZero(),
 		"train_state":   f.TrainState,
 		"created_at":    f.CreatedAt,
+		// null = analýza selfie ještě nedoběhla; {} = nic jistého nenašla.
+		"traits": f.Traits,
 	})
 }
 

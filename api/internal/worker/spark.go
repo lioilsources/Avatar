@@ -141,6 +141,35 @@ func (t *SSHTunnel) Open() (Closer, error) {
 	return c, nil
 }
 
+// Tunnels otevře víc tunelů najednou (ComfyUI a vision model). Když
+// některý selže, už otevřené zavře.
+type Tunnels []Tunnel
+
+func (ts Tunnels) Open() (Closer, error) {
+	var opened multiCloser
+	for _, t := range ts {
+		c, err := t.Open()
+		if err != nil {
+			_ = opened.Close()
+			return nil, err
+		}
+		opened = append(opened, c)
+	}
+	return opened, nil
+}
+
+type multiCloser []Closer
+
+func (m multiCloser) Close() error {
+	var first error
+	for i := len(m) - 1; i >= 0; i-- {
+		if err := m[i].Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
 // NoTunnel je pro režim local: ComfyUI je dostupné přímo.
 type NoTunnel struct{}
 

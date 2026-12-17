@@ -91,6 +91,37 @@ původ zakazuje `pale skin`. Duplicitní tagy se slučují.
   hlavy (vlasy, oči, pleť, líčení, náušnice, pokrývka hlavy), ne oblečení
   ani póza.
 
+### Rysy ze selfie
+
+Test na GPU ukázal, že `fullbody-anime` (Illustrious) podobu z IP-Adapteru
+neudrží vůbec a vyšší váha IP-Adapteru výsledek ještě zhorší. Podobu dá
+popis viditelných rysů atributy: `gender man, age forties, beard
+full_beard, glasses glasses, hair_color auburn, hair_style short` udělal
+z obecné bělovlasé postavy poznatelnou karikaturu. Hodnoty „podle fotky“
+(`original`, `unspecified`) stylizovaný model nevidí.
+
+Proto se rysy čtou ze selfie automaticky:
+
+1. `POST /v1/faces` zařadí job `analyze`. Worker si ho bere v lease
+   `comfyui,vl` a pošle referenční fotku (zmenšenou na 1024 px) vision
+   modelu `vl` na Sparku.
+2. Zadání (`api/internal/traits`) se skládá z tabulky: klíče `gender`,
+   `age`, `beard`, `glasses`, `hair_color`, `hair_style` a jejich volby bez
+   „podle fotky“. Nová volba v `attributes.yaml` se do zadání dostane sama.
+3. API odpověď parsuje shovívavě (code fence, text okolo) a přísně
+   filtruje: klíč nebo volba mimo tabulku vypadne, věk pod `twenties`
+   v tabulce není, takže projít nemůže.
+4. Render stylizovaného presetu (`category` ≠ `realistic`) doplní rysy
+   do atributů, které požadavek nechal prázdné nebo „podle fotky“.
+   Výslovná volba uživatele (i „bez brýlí“) platí. Doplněné hodnoty jdou
+   do receptu, rerender je zopakuje.
+5. Appka po uploadu na rysy chvíli čeká a předvyplní jimi vzhled, jen
+   kde uživatel nic nezměnil. U realistického presetu předvybere jen
+   povinné pohlaví, zbytek bere model z fotky.
+
+Fotka se analyzuje jen na vlastním GPU stroji a neukládá se tam. Rysy
+patří k identitě a mažou se s ní.
+
 ---
 
 ## Mapování ručního postupu psaní promptů
@@ -179,13 +210,15 @@ kostra (data/poses.yaml) ──► PNG kostry ──► openpose ControlNet ─�
 Přes broker, jeden příkaz:
 
 ```bash
-sparkctl exec avatar comfyui 45 20 "avatar: ověření celé postavy" -- bin/verify-fullbody --selfie <fotka>
+sparkctl exec avatar comfyui,vl 45 20 "avatar: ověření celé postavy" -- bin/verify-fullbody --selfie <fotka>
 ```
 
 Nástroj zkontroluje grafy proti `/object_info` (`bin/check-workflows`),
 spustí API, nahraje selfie a vyrenderuje 10 kombinací do
 `run/verify-fullbody/index.html`. Bez `--selfie` použije syntetický
-portrét. Výstupy nesou tvář skutečného člověka: necommitovat, nesdílet.
+portrét. Rysy přečtené ze selfie vypíše do logu i do `index.html`; když
+vision model neodpovídá ani přes tunel, jede dál bez nich. Výstupy nesou
+tvář skutečného člověka: necommitovat, nesdílet.
 
 ### Co je neodladěné
 
@@ -196,6 +229,7 @@ portrét. Výstupy nesou tvář skutečného člověka: necommitovat, nesdílet.
 | tvář není podobná | `identity.ipadapter.weight`, `face_detail.identity_weight`, `face_detail.denoise` |
 | tvář vypadá nalepeně | `face_detail.denoise` nahoru, `identity_weight` dolů |
 | změna původu se neprojeví | `identity_scale` u `ethnicity`, `min_identity_scale` |
+| anime: postava není podobná | rysy ze selfie v `index.html` (sedí?), zadání v `api/internal/traits` |
 | anime: fotorealistická tvář | `face_detail.identity_weight` a `denoise` ve `fullbody-anime` dolů |
 
 Otevřené otázky:

@@ -1,7 +1,8 @@
 // Package worker bere joby z fronty API a počítá je na GPU stroji.
 //
 // Prázdná fronta = žádný lease. Když je práce, worker si přes broker
-// půjčí ComfyUI (`sparkctl lease avatar comfyui …`), otevře ssh tunel,
+// půjčí ComfyUI a vision model (`sparkctl lease avatar comfyui,vl …`),
+// otevře ssh tunely,
 // odpracuje frontu a po dvou minutách nečinnosti lease vrátí s metrikami.
 // Úklid po smazaných identitách (job delete) GPU nepotřebuje a jede
 // i bez lease.
@@ -79,7 +80,10 @@ type Deps struct {
 	Tunnel  Tunnel
 	Trainer train.Runner
 	Remote  RemoteFS
-	Now     func() time.Time
+	// VL je vision model pro čtení rysů ze selfie. nil = worker joby
+	// analyze nebere (zůstanou ve frontě pro worker, který VL má).
+	VL  VL
+	Now func() time.Time
 	// Sleep čeká d nebo do zrušení ctx. Testy ho nahrazují no-opem.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -97,6 +101,7 @@ type lease struct {
 	ok       int
 	failed   int
 	loras    int
+	traits   int
 	tunnel   Closer
 
 	// ctx se zruší, když broker přestane přijímat heartbeat (lease odsunutá).
@@ -166,6 +171,11 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 	}
 
 	gpu := st.Queued[queue.TypeRender] + st.Queued[queue.TypeTrain]
+	types := []string{queue.TypeRender, queue.TypeTrain, queue.TypeDelete}
+	if w.VL != nil {
+		gpu += st.Queued[queue.TypeAnalyze]
+		types = append(types, queue.TypeAnalyze)
+	}
 	if w.lease != nil {
 		switch {
 		case w.lease.ctx.Err() != nil:
@@ -187,7 +197,7 @@ func (w *Worker) Step(ctx context.Context) (bool, error) {
 		}
 	}
 
-	c, err := w.API.Claim(ctx, queue.TypeRender, queue.TypeTrain, queue.TypeDelete)
+	c, err := w.API.Claim(ctx, types...)
 	if err != nil {
 		return false, err
 	}
@@ -293,11 +303,14 @@ func (w *Worker) finishLease(ctx context.Context, why string) {
 	if l.loras > 0 {
 		metrics["loras"] = l.loras
 	}
+	if l.traits > 0 {
+		metrics["traits"] = l.traits
+	}
 	if err := w.Broker.Done(ctx, l.id, metrics); err != nil {
 		slog.Error("worker: sparkctl done selhal", "lease", l.id, "err", err)
 		return
 	}
-	slog.Info("worker: lease vrácen", "lease", l.id, "why", why, "ok", l.ok, "failed", l.failed, "loras", l.loras)
+	slog.Info("worker: lease vrácen", "lease", l.id, "why", why, "ok", l.ok, "failed", l.failed, "loras", l.loras, "traits", l.traits)
 }
 
 // failLease ohlásí brokeru fatální chybu (tunel, ComfyUI nedostupné).
@@ -352,6 +365,8 @@ func (w *Worker) runJob(apiCtx, leaseCtx context.Context, c *queue.Claim) {
 		err = w.train(jobCtx, apiCtx, c)
 	case c.Delete != nil:
 		err = w.cleanup(jobCtx, apiCtx, c)
+	case c.Analyze != nil && w.VL != nil:
+		err = w.analyze(jobCtx, apiCtx, c)
 	default:
 		err = fmt.Errorf("job %s nemá zadání", c.ID)
 	}
@@ -365,6 +380,8 @@ func (w *Worker) runJob(apiCtx, leaseCtx context.Context, c *queue.Claim) {
 				w.lease.ok++
 			case queue.TypeTrain:
 				w.lease.loras++
+			case queue.TypeAnalyze:
+				w.lease.traits++
 			}
 		}
 	case errors.Is(err, ErrJobGone):
@@ -549,6 +566,29 @@ func (w *Worker) train(ctx, apiCtx context.Context, c *queue.Claim) error {
 		return err
 	}
 	return nil
+}
+
+// vlTimeout je strop na jednu odpověď vision modelu.
+const vlTimeout = 2 * time.Minute
+
+// analyze přečte rysy ze selfie. Surovou odpověď modelu předá API,
+// které ji vyfiltruje na povolené volby. Fotka se na GPU stroj neukládá,
+// jde jen v těle requestu.
+func (w *Worker) analyze(ctx, apiCtx context.Context, c *queue.Claim) error {
+	ctx, cancel := context.WithTimeout(ctx, vlTimeout)
+	defer cancel()
+	if err := w.API.Progress(apiCtx, c.ID, queue.Progress{Stage: "čtu rysy"}); err != nil {
+		return err
+	}
+	photo, err := w.API.Download(ctx, c.Analyze.Photo.Path)
+	if err != nil {
+		return fmt.Errorf("selfie: %w", err)
+	}
+	content, err := w.VL.Describe(ctx, c.Analyze.Prompt, photo)
+	if err != nil {
+		return err
+	}
+	return w.API.ResultJSON(apiCtx, c.ID, queue.AnalyzeResult{Content: content})
 }
 
 // loraNameRe je tvar jména user LoRA (podadresář/<face_id>.safetensors).

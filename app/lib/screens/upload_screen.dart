@@ -49,6 +49,9 @@ class _UploadScreenState extends State<UploadScreen> {
   /// další render ji použije znovu — server má limit identit na zařízení.
   String? _faceId;
 
+  /// Rysy přečtené ze selfie pro identitu [_faceId]. Null = ještě nejsou.
+  Map<String, String>? _traits;
+
   @override
   void initState() {
     super.initState();
@@ -62,7 +65,10 @@ class _UploadScreenState extends State<UploadScreen> {
     try {
       final catalog = await widget.api.getAttributes();
       if (!mounted) return;
-      setState(() => _catalog = catalog);
+      setState(() {
+        _catalog = catalog;
+        _prefillTraits();
+      });
     } catch (e) {
       debugPrint('atributy se nenačetly, editor vzhledu nebude: $e');
     }
@@ -73,7 +79,44 @@ class _UploadScreenState extends State<UploadScreen> {
       _selected = p;
       // Jiný styl umí jinou sadu atributů; co neumí, server by odmítl.
       _look.retainSupported(p);
+      _prefillTraits();
     });
+  }
+
+  /// Výběr fotek se změnil: identita i její rysy přestávají platit.
+  void _forgetFace() {
+    _faceId = null;
+    _traits = null;
+    _look.dropPrefilled();
+  }
+
+  /// Dosadí rysy ze selfie do vzhledu (jen kam uživatel nesáhl).
+  void _prefillTraits() {
+    final traits = _traits, catalog = _catalog, preset = _selected;
+    if (traits == null || catalog == null || preset == null) return;
+    _look.applyTraits(traits, catalog, preset);
+  }
+
+  /// Po uploadu chvíli čeká na rysy ze selfie, které server čte na GPU.
+  /// Běží na pozadí; když nedorazí, appka jede bez nich.
+  Future<void> _pollTraits(String faceId) async {
+    for (var i = 0; i < 30; i++) {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (!mounted || _faceId != faceId) return;
+      try {
+        final traits = await widget.api.faceTraits(faceId);
+        if (traits == null) continue;
+        if (!mounted || _faceId != faceId) return;
+        setState(() {
+          _traits = traits;
+          _prefillTraits();
+        });
+        return;
+      } catch (e) {
+        debugPrint('rysy ze selfie se nenačetly: $e');
+        return;
+      }
+    }
   }
 
   Future<void> _editLook() async {
@@ -125,7 +168,7 @@ class _UploadScreenState extends State<UploadScreen> {
       if (!mounted) return;
       setState(() {
         _photos.add(_Photo(x.name, bytes, q));
-        _faceId = null;
+        _forgetFace();
       });
     }
 
@@ -175,6 +218,8 @@ class _UploadScreenState extends State<UploadScreen> {
         faceId = await _uploadFace();
         if (faceId == null) return;
         _faceId = faceId;
+        _traits = null;
+        unawaited(_pollTraits(faceId));
 
         // Trénink LoRA se pouští hned, ale na pozadí a bez čekání (§9.1 krok 3).
         // Když selže, uživatel to nepozná — appka jede dál na instant tracku.
@@ -234,7 +279,7 @@ class _UploadScreenState extends State<UploadScreen> {
       final n = await widget.api.deleteAllFaces();
       if (!mounted) return;
       setState(() {
-        _faceId = null;
+        _forgetFace();
         _photos.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -289,7 +334,7 @@ class _UploadScreenState extends State<UploadScreen> {
             onAdd: _photos.length < _maxPhotos && !_busy ? _pick : null,
             onRemove: (i) => setState(() {
               _photos.removeAt(i);
-              _faceId = null;
+              _forgetFace();
             }),
           ),
 
