@@ -63,6 +63,10 @@ func Prompt(opts map[string][]string) string {
 		}
 		fmt.Fprintf(&b, "- %q: one of %s\n", k, strings.Join(quoted(o), ", "))
 	}
+	// Na GPU (17. 12.) model četl zrzavé vlasy jako blond a plnovous jako
+	// strniště; tyhle dvě hranice mu proto řekneme výslovně.
+	b.WriteString("Ginger, copper or strawberry-blond hair counts as \"red\" (dark reddish brown as \"auburn\"); \"blonde\" is only yellow or golden hair without a red tint. ")
+	b.WriteString("\"stubble\" is only a few days of growth with skin showing through; hair covering the jaw and chin is \"short_beard\" or \"full_beard\". ")
 	b.WriteString("Age is the apparent age band of an adult; never guess a teenage or child age. ")
 	b.WriteString("If a key cannot be judged from the photo, leave it out.")
 	return b.String()
