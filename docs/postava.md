@@ -231,6 +231,7 @@ tvář skutečného člověka: necommitovat, nesdílet.
 | změna původu se neprojeví | `identity_scale` u `ethnicity`, `min_identity_scale` |
 | anime: postava není podobná | rysy ze selfie v `index.html` (sedí?), zadání v `api/internal/traits` |
 | anime: fotorealistická tvář | `face_detail.identity_weight` a `denoise` ve `fullbody-anime` dolů |
+| anime: prázdný obličej bez rysů | `face_detail.identity_weight` vysoko; 0,7 dávalo prázdnou tvář, 0,3 čitelné oči i brýle (GPU 17. 12.) |
 
 Otevřené otázky:
 

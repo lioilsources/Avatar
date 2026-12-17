@@ -335,7 +335,7 @@
         0
       ],
       "start_at": 0,
-      "weight": 0.7,
+      "weight": 0.3,
       "weight_type": "linear"
     },
     "_meta": {
