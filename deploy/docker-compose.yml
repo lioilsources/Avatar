@@ -70,6 +70,11 @@ services:
 networks:
   avatar:
     name: avatar
+    # Na JODĚ jsou výchozí adresní pooly Dockeru vyčerpané (17. 12.), proto
+    # vlastní malý rozsah mimo ně. Přepíše AVATAR_SUBNET v .env.
+    ipam:
+      config:
+        - subnet: ${AVATAR_SUBNET:-172.16.42.0/24} # devconv:allow-ip
 
 volumes:
   caddy-data:
