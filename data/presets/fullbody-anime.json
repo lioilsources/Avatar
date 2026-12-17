@@ -1,6 +1,6 @@
 {
   "id": "fullbody-anime",
-  "version": 2,
+  "version": 3,
   "category": "anime",
   "label": { "cs": "Postava, anime", "en": "Full body anime" },
   "checkpoint": "illustrious_xl_v2.0",
@@ -17,7 +17,7 @@
     "denoise": 0.4,
     "steps": 20,
     "size": 1024,
-    "identity_weight": 0.7,
+    "identity_weight": 0.3,
     "prompt_template": "{quality}, {subject}, {trigger}, portrait, close-up, face focus, {attrs}, detailed face, detailed eyes, simple background"
   },
   "sampler": { "name": "euler_ancestral", "scheduler": "normal", "steps": 28, "cfg": 5.5 },

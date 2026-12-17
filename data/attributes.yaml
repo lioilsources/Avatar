@@ -832,12 +832,14 @@ attributes:
       booru:
         stubble: "stubble, facial hair"
         short_beard: "beard, facial hair"
-        full_beard: "(thick beard:1.2), beard, facial hair"
+        # Váha 1.2 dala na Illustrious vousy až po pás (GPU 17. 12.).
+        full_beard: "thick beard, beard, facial hair"
         goatee: "goatee, facial hair"
         moustache: "mustache, facial hair"
     negative:
       any:
         none: "beard, stubble, mustache, facial hair"
+        full_beard: "long beard"
 
   # ================================================================= líčení
   makeup:
