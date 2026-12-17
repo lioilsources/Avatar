@@ -447,7 +447,7 @@ func TestRenderThroughWorker(t *testing.T) {
 
 func TestRenderFailureIsRetriedThenReported(t *testing.T) {
 	e := newEnv(t)
-	e.comfy.up = true // ComfyUI dostupné, tunel netřeba
+	e.comfy.up = true // něco na portu odpovídá; worker si stejně otevře vlastní tunel
 	e.comfy.watchErr = errors.New("render selhal v uzlu KSampler: OOM")
 	tok := e.device()
 	job := e.json(http.MethodPost, "/v1/renders", tok, map[string]any{"preset_id": "studio-headshot"}, http.StatusAccepted)
@@ -459,8 +459,8 @@ func TestRenderFailureIsRetriedThenReported(t *testing.T) {
 	if st["status"] != "error" || !strings.Contains(fmt.Sprint(st["error"]), "OOM") {
 		t.Fatalf("stav po vyčerpání pokusů = %v", st)
 	}
-	if e.tunnel.opened != 0 {
-		t.Error("tunel otevřen, přestože ComfyUI odpovídalo")
+	if e.tunnel.opened != 1 {
+		t.Errorf("tunel otevřen %d×; worker se nesmí spolehnout na cizí ComfyUI na lokálním portu", e.tunnel.opened)
 	}
 }
 
@@ -656,5 +656,24 @@ func TestSSEStreamsUntilDone(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second): // ochrana proti zaseknutí, ne časování
 		t.Fatal("SSE stream neskončil")
+	}
+}
+
+// Obsazený lokální port (cizí tunel na jiný stroj) tunel odmítne
+// a ssh se vůbec nespustí.
+func TestSSHTunnelRefusesBusyPort(t *testing.T) {
+	spawned := false
+	tun := &SSHTunnel{Host: "spark", LocalPort: 18188, RemotePort: 8188,
+		Spawn: func(string, ...string) (Closer, error) {
+			spawned = true
+			return closerFunc(func() error { return nil }), nil
+		},
+		CheckPort: func(int) error { return errors.New("address already in use") },
+	}
+	if _, err := tun.Open(); err == nil || !strings.Contains(err.Error(), "obsazený") {
+		t.Fatalf("Open s obsazeným portem: %v", err)
+	}
+	if spawned {
+		t.Error("ssh spuštěno přes obsazený port")
 	}
 }

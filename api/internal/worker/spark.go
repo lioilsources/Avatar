@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,6 +123,10 @@ type SSHTunnel struct {
 	LocalPort  int
 	RemotePort int
 	Spawn      Spawner
+	// CheckPort ověří, že lokální port je volný. Obsazený port znamená
+	// cizí tunel nebo službu a worker by mluvil se špatným strojem.
+	// Nil = bez kontroly (testy).
+	CheckPort func(port int) error
 }
 
 func (t *SSHTunnel) Args() []string {
@@ -134,6 +139,11 @@ func (t *SSHTunnel) Args() []string {
 }
 
 func (t *SSHTunnel) Open() (Closer, error) {
+	if t.CheckPort != nil {
+		if err := t.CheckPort(t.LocalPort); err != nil {
+			return nil, fmt.Errorf("lokální port %d pro tunel na %s je obsazený (cizí tunel?), nastav jiný: %w", t.LocalPort, t.Host, err)
+		}
+	}
 	c, err := t.Spawn("ssh", t.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("ssh tunel na %s: %w", t.Host, err)
@@ -238,6 +248,21 @@ func (LocalFS) Remove(_ context.Context, paths ...string) error {
 				return fmt.Errorf("mazání %s: %w", m, err)
 			}
 		}
+	}
+	return nil
+}
+
+// LocalPortFree ověří, že na 127.0.0.1 a ::1 nikdo neposlouchá.
+func LocalPortFree(port int) error {
+	for _, addr := range []string{fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("[::1]:%d", port)} {
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			if strings.Contains(addr, "::1") && strings.Contains(err.Error(), "cannot assign") {
+				continue // stroj bez IPv6 loopbacku
+			}
+			return err
+		}
+		_ = l.Close()
 	}
 	return nil
 }

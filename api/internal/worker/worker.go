@@ -251,9 +251,12 @@ func (w *Worker) startLease(ctx context.Context) error {
 	return nil
 }
 
-// ensureComfy otevře tunel, pokud ComfyUI není vidět, a počká na něj.
+// ensureComfy otevře vlastní tunel na GPU stroj a počká na ComfyUI.
+// Bez tunelu (režim local) stačí, že ComfyUI odpovídá. S tunelem se na
+// to, co už na lokálním portu odpovídá, nespoléhá: 17. 12. tam na M2
+// visel cizí tunel na jiný stroj a worker na něj nahrál selfie.
 func (w *Worker) ensureComfy(ctx context.Context) error {
-	if w.Comfy.Health(ctx) == nil {
+	if _, direct := w.Tunnel.(NoTunnel); direct && w.Comfy.Health(ctx) == nil {
 		return nil
 	}
 	t, err := w.Tunnel.Open()
