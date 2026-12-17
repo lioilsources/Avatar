@@ -284,6 +284,7 @@ func buildWorker(apiURL, token, name string, comfyClient *comfy.Client, local bo
 			LocalPort:  config.EnvInt("AVATAR_TUNNEL_LOCAL_PORT", 18188),
 			RemotePort: config.EnvInt("AVATAR_TUNNEL_REMOTE_PORT", 8188),
 			Spawn:      worker.ExecSpawn,
+			CheckPort:  worker.LocalPortFree,
 		}
 		deps.Tunnel = comfyTunnel
 		if deps.VL != nil {
@@ -292,6 +293,7 @@ func buildWorker(apiURL, token, name string, comfyClient *comfy.Client, local bo
 				LocalPort:  vlLocalPort,
 				RemotePort: config.EnvInt("AVATAR_VL_TUNNEL_REMOTE_PORT", 8041),
 				Spawn:      worker.ExecSpawn,
+				CheckPort:  worker.LocalPortFree,
 			}}
 		}
 	}
