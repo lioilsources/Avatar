@@ -24,6 +24,7 @@ import (
 	"github.com/ol1n/avatar/api/internal/queue"
 	"github.com/ol1n/avatar/api/internal/recipe"
 	"github.com/ol1n/avatar/api/internal/store"
+	"github.com/ol1n/avatar/api/internal/traits"
 )
 
 // Rozhraní /worker/v1. Worker si bere joby, stahuje vstupy, hlásí postup
@@ -50,7 +51,7 @@ func (a *API) workerClaim(w http.ResponseWriter, r *http.Request) {
 	var types []store.JobType
 	for _, t := range req.Types {
 		switch store.JobType(t) {
-		case store.TypeRender, store.TypeTrain, store.TypeDelete:
+		case store.TypeRender, store.TypeTrain, store.TypeDelete, store.TypeAnalyze:
 			types = append(types, store.JobType(t))
 		default:
 			writeErr(w, http.StatusBadRequest, "neznámý typ jobu "+t)
@@ -118,6 +119,18 @@ func (a *API) buildClaim(ctx context.Context, j *store.Job) (*queue.Claim, error
 			return nil, fmt.Errorf("zadání úklidu: %w", err)
 		}
 		c.Delete = &queue.DeleteSpec{LoRAName: p.LoRAName}
+	case store.TypeAnalyze:
+		f, err := a.store.GetFace(ctx, "", j.FaceID)
+		if err != nil {
+			return nil, fmt.Errorf("identita analýzy: %w", err)
+		}
+		if f.RefCrop == "" {
+			return nil, fmt.Errorf("identita %s nemá referenční fotku", f.ID)
+		}
+		c.Analyze = &queue.AnalyzeSpec{
+			Prompt: traits.Prompt(traits.Options(a.table)),
+			Photo:  queue.Input{Name: "ref" + strings.ToLower(filepath.Ext(f.RefCrop)), Path: inputPath(j.ID, "ref")},
+		}
 	}
 	return c, nil
 }
@@ -241,6 +254,14 @@ func (a *API) workerInput(w http.ResponseWriter, r *http.Request) {
 	case name == "ref" && j.Type == store.TypeRender:
 		_, _, f, _, err := a.renderInputs(ctx, j)
 		if err != nil || f == nil || f.RefCrop == "" {
+			writeErr(w, http.StatusNotFound, "referenční fotka není k dispozici")
+			return
+		}
+		http.ServeFile(w, r, f.RefCrop)
+
+	case name == "ref" && j.Type == store.TypeAnalyze:
+		f, err := a.store.GetFace(ctx, "", j.FaceID)
+		if err != nil || f.RefCrop == "" {
 			writeErr(w, http.StatusNotFound, "referenční fotka není k dispozici")
 			return
 		}
@@ -388,6 +409,30 @@ func (a *API) workerResult(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("audit selhal", "err", err)
 		}
 		slog.Info("úklid identity na GPU stroji hotov", "face", j.FaceID)
+
+	case store.TypeAnalyze:
+		var res queue.AnalyzeResult
+		if err := json.NewDecoder(io.LimitReader(r.Body, 65536)).Decode(&res); err != nil {
+			writeErr(w, http.StatusBadRequest, "nevalidní JSON: "+err.Error())
+			return
+		}
+		// Co model vrátil mimo povolené volby, tady vypadne. Nepoužitelná
+		// odpověď není chyba: identita dostane prázdné rysy a jede dál.
+		found := traits.Parse(res.Content, traits.Options(a.table))
+		err := a.store.SetFaceTraits(ctx, j.FaceID, found)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			internalErr(w, r, err)
+			return
+		}
+		if _, err := a.store.Complete(ctx, j.ID, worker, ""); err != nil {
+			a.writeStoreResult(w, r, err)
+			return
+		}
+		if len(found) == 0 {
+			slog.Warn("analýza selfie nenašla žádné rysy", "face", j.FaceID, "raw_len", len(res.Content))
+		}
+		// Hodnoty rysů jsou odvozený údaj z fotky — do logu jen jejich počet.
+		slog.Info("rysy ze selfie uloženy", "face", j.FaceID, "count", len(found))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

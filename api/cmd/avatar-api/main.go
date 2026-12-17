@@ -250,6 +250,19 @@ func buildWorker(apiURL, token, name string, comfyClient *comfy.Client, local bo
 	if trainCfg.SSHHost != "" {
 		deps.Remote = &worker.SSHFS{Host: trainCfg.SSHHost, Cmd: worker.ExecCommander{}}
 	}
+
+	// Vision model pro čtení rysů ze selfie (vLLM, služba vl brokeru).
+	// Režim local ho čeká na AVATAR_VL_URL (make tunnel), worker přes
+	// vlastní tunel. AVATAR_VL_URL=off analýzu vypne.
+	vlModel := config.EnvStr("AVATAR_VL_MODEL", "vl")
+	vlLocalPort := config.EnvInt("AVATAR_VL_TUNNEL_LOCAL_PORT", 18041)
+	vlURL := fmt.Sprintf("http://127.0.0.1:%d", vlLocalPort)
+	if local {
+		vlURL = config.EnvStr("AVATAR_VL_URL", vlURL)
+	}
+	if vlURL != "off" {
+		deps.VL = worker.NewVLClient(vlURL, vlModel, 2*time.Minute)
+	}
 	if local {
 		deps.Broker = worker.NoBroker{}
 		deps.Tunnel = worker.NoTunnel{}
@@ -257,19 +270,29 @@ func buildWorker(apiURL, token, name string, comfyClient *comfy.Client, local bo
 		wcfg.LeaseMax = 24 * time.Hour
 	} else {
 		deps.Broker = &worker.Sparkctl{
-			Bin:      config.EnvStr("AVATAR_SPARKCTL", "sparkctl"),
-			Project:  "avatar",
-			Services: config.EnvStr("AVATAR_LEASE_SERVICES", "comfyui"),
+			Bin:     config.EnvStr("AVATAR_SPARKCTL", "sparkctl"),
+			Project: "avatar",
+			// Služby oddělené čárkou; vl je add-on profilu comfy.
+			Services: config.EnvStr("AVATAR_LEASE_SERVICES", "comfyui,vl"),
 			Minutes:  config.EnvInt("AVATAR_LEASE_MINUTES", 60),
 			Priority: config.EnvInt("AVATAR_LEASE_PRIORITY", 20),
-			Title:    "avatar: worker (render, trénink LoRA)",
+			Title:    "avatar: worker (render, trénink LoRA, rysy)",
 			Cmd:      worker.ExecCommander{},
 		}
-		deps.Tunnel = &worker.SSHTunnel{
+		comfyTunnel := &worker.SSHTunnel{
 			Host:       sparkHost,
 			LocalPort:  config.EnvInt("AVATAR_TUNNEL_LOCAL_PORT", 18188),
 			RemotePort: config.EnvInt("AVATAR_TUNNEL_REMOTE_PORT", 8188),
 			Spawn:      worker.ExecSpawn,
+		}
+		deps.Tunnel = comfyTunnel
+		if deps.VL != nil {
+			deps.Tunnel = worker.Tunnels{comfyTunnel, &worker.SSHTunnel{
+				Host:       sparkHost,
+				LocalPort:  vlLocalPort,
+				RemotePort: config.EnvInt("AVATAR_VL_TUNNEL_REMOTE_PORT", 8041),
+				Spawn:      worker.ExecSpawn,
+			}}
 		}
 	}
 	return worker.New(wcfg, deps), nil

@@ -145,6 +145,15 @@ class ApiClient {
     return id;
   }
 
+  /// Rysy přečtené ze selfie (atribut → volba). Null, dokud analýza
+  /// na serveru nedoběhne.
+  Future<Map<String, String>?> faceTraits(String faceId) async {
+    final resp =
+        await _authed((h) => _http.get(_uri('/v1/faces/$faceId'), headers: h));
+    final traits = _decode(resp)['traits'] as Map<String, dynamic>?;
+    return traits?.map((k, v) => MapEntry(k, v as String));
+  }
+
   /// Zařadí render do fronty. Vrací job.
   Future<RenderJob> createRender({
     required String faceId,

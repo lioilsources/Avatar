@@ -14,16 +14,25 @@ import (
 	"github.com/ol1n/avatar/api/internal/recipe"
 )
 
-const faceCols = `id, device_id, created_at, source_photos, ref_crop, lora_path, lora_trigger, train_state, photos_pruned_at`
+const faceCols = `id, device_id, created_at, source_photos, ref_crop, lora_path, lora_trigger, train_state, photos_pruned_at, traits`
 
 func scanFace(row interface{ Scan(...any) error }) (*face.Face, error) {
 	var (
 		f              face.Face
 		created, prune int64
 		photos, state  string
+		traits         string
 	)
-	if err := row.Scan(&f.ID, &f.DeviceID, &created, &photos, &f.RefCrop, &f.LoRAPath, &f.LoRATrigger, &state, &prune); err != nil {
+	if err := row.Scan(&f.ID, &f.DeviceID, &created, &photos, &f.RefCrop, &f.LoRAPath, &f.LoRATrigger, &state, &prune, &traits); err != nil {
 		return nil, err
+	}
+	if traits != "" {
+		if err := json.Unmarshal([]byte(traits), &f.Traits); err != nil {
+			return nil, fmt.Errorf("rysy identity %s: %w", f.ID, err)
+		}
+		if f.Traits == nil {
+			f.Traits = map[string]string{}
+		}
 	}
 	f.CreatedAt = fromMS(created)
 	f.PhotosPrunedAt = fromMS(prune)
@@ -95,6 +104,26 @@ func (s *Store) UpgradeFace(ctx context.Context, id, loraPath, trigger string) e
 		loraPath, trigger, string(face.TrainDone), id)
 	if err != nil {
 		return fmt.Errorf("povýšení identity: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetFaceTraits uloží rysy přečtené ze selfie. nil se ukládá jako prázdná
+// mapa: analýza doběhla, jen nic nenašla.
+func (s *Store) SetFaceTraits(ctx context.Context, id string, traits map[string]string) error {
+	if traits == nil {
+		traits = map[string]string{}
+	}
+	b, err := json.Marshal(traits)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE faces SET traits = ? WHERE id = ?`, string(b), id)
+	if err != nil {
+		return fmt.Errorf("uložení rysů: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound

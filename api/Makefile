@@ -34,9 +34,10 @@ run-worker:
 	AVATAR_SPARK_HOST=$(SPARK) \
 	go run ./cmd/avatar-api
 
-# Tunel na ComfyUI, který běží host-native na sparku (:8188).
+# Tunel na ComfyUI, který běží host-native na sparku (:8188), a na vision
+# model pro rysy ze selfie (:8041, služba vl brokeru).
 tunnel:
-	ssh -N -L 18188:127.0.0.1:8188 $(SPARK)
+	ssh -N -L 18188:127.0.0.1:8188 -L 18041:127.0.0.1:8041 $(SPARK)
 
 # Trénovací a vyhodnocovací skripty musí být na stroji s GPU.
 deploy-scripts:

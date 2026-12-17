@@ -2,12 +2,15 @@
 """Vyrenderuje sadu kombinací celé postavy a dá je vedle sebe do index.html.
 
 Spouští se, až je ComfyUI na GPU stroji dostupné — přes broker:
-  sparkctl exec avatar comfyui 45 20 "avatar: ověření celé postavy" -- \\
+  sparkctl exec avatar comfyui,vl 45 20 "avatar: ověření celé postavy" -- \\
       bin/verify-fullbody --selfie <fotka>
 
 Postup: ověří ComfyUI (případně si otevře vlastní ssh tunel), zkontroluje
 grafy proti /object_info, sestaví a spustí API, nahraje selfie a rendery
 pouští jeden po druhém. Hotové obrázky přeskočí, takže jde navázat.
+
+Vision model (služba vl) čte ze selfie rysy pro stylizované presety. Když
+neodpovídá ani přes tunel, běh pokračuje bez rysů.
 
 Výstup (default run/verify-fullbody/) obsahuje tvář skutečného člověka:
 necommitovat, neposílat do žádné vnější služby.
@@ -76,6 +79,25 @@ def reachable(url):
         return False
 
 
+def vl_reachable(url):
+    try:
+        urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=5).close()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def wait_traits(api, face_id, timeout=180):
+    """Počká na rysy přečtené ze selfie. None = nedoběhly."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        traits = http_json("GET", f"{api}/v1/faces/{face_id}").get("traits")
+        if traits is not None:
+            return traits
+        time.sleep(2)
+    return None
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -115,7 +137,8 @@ def render(api, preset, attrs, seed, face_id, dest):
         job = http_json("POST", api + "/v1/renders", body)
     except urllib.error.HTTPError as e:
         return {"ok": False, "error": f"HTTP {e.code}: {e.read().decode(errors='replace')}"}
-    entry = {"identity_warning": job.get("identity_warning"), "degraded_attrs": job.get("degraded_attrs", [])}
+    entry = {"identity_warning": job.get("identity_warning"), "degraded_attrs": job.get("degraded_attrs", []),
+             "from_photo": job.get("from_photo", [])}
     while True:
         st = http_json("GET", f"{api}/v1/renders/{job['job_id']}")
         if st.get("status") in ("done", "error"):
@@ -140,11 +163,15 @@ def write_index(out, summary):
         extra = ""
         if c.get("identity_warning"):
             extra += f'<p class="w">{html.escape(c["identity_warning"])}</p>'
+        if c.get("from_photo"):
+            extra += f'<p>ze selfie: {html.escape(", ".join(c["from_photo"]))}</p>'
         if c.get("degraded_attrs"):
             extra += f'<p>jen přes prompt: {html.escape(", ".join(c["degraded_attrs"]))}</p>'
         rows.append(f'<figure>{img}<figcaption><b>{html.escape(c["id"])}</b> · {html.escape(c["preset"])}'
                     f' · {c.get("seconds", "–")} s<br><code>{meta}</code>{extra}</figcaption></figure>')
     note = "syntetická selfie (bez skutečné fotky)" if summary["synthetic_selfie"] else "skutečná selfie"
+    traits = summary.get("traits")
+    note += " · rysy ze selfie: " + (html.escape(json.dumps(traits, ensure_ascii=False)) if traits is not None else "–")
     page = f"""<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>Ověření celé postavy</title>
 <style>body{{font:14px system-ui;background:#111;color:#ddd;margin:16px}}
 main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}}
@@ -160,6 +187,8 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "run", "verify-fullbody"))
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--comfy", default=os.environ.get("AVATAR_COMFY_URL", "http://127.0.0.1:18188"))
+    ap.add_argument("--vl", default=os.environ.get("AVATAR_VL_URL", "http://127.0.0.1:18041"),
+                    help="vision model pro rysy ze selfie (off = bez rysů)")
     ap.add_argument("--ssh-host", default=os.environ.get("SPARK", "spark"))
     ap.add_argument("--gender", default="man",
                     help="pohlaví pro celou postavu, kde ho případ neurčuje (preset ho vyžaduje)")
@@ -191,6 +220,20 @@ def main():
                 ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-L", f"{port}:127.0.0.1:8188", args.ssh_host]))
             wait_for(lambda: reachable(args.comfy), 30, "ComfyUI přes tunel")
 
+        # 1b. Vision model pro rysy ze selfie, případně přes vlastní tunel.
+        #     Bez něj se jede dál, jen stylizované presety nedostanou rysy.
+        vl = args.vl
+        if vl != "off" and not vl_reachable(vl):
+            port = vl.rsplit(":", 1)[-1].strip("/")
+            log(f"vision model neodpovídá, otevírám tunel přes {args.ssh_host}")
+            children.append(subprocess.Popen(
+                ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-L", f"{port}:127.0.0.1:8041", args.ssh_host]))
+            try:
+                wait_for(lambda: vl_reachable(vl), 30, "vision model přes tunel")
+            except RuntimeError as e:
+                log(f"{e}; pokračuju bez rysů ze selfie")
+                vl = "off"
+
         # 2. Grafy proti /object_info.
         if subprocess.call([os.path.join(ROOT, "bin", "check-workflows"), "--comfy", args.comfy]) != 0:
             log("grafy nesedí na ComfyUI, končím")
@@ -206,6 +249,7 @@ def main():
                "AVATAR_DATA_DIR": os.path.join(ROOT, "data"),
                "AVATAR_STORAGE_DIR": os.path.join(args.out, "storage"),
                "AVATAR_COMFY_URL": args.comfy,
+               "AVATAR_VL_URL": vl,
                "AVATAR_MODE": "local",
                # Sada má víc renderů než výchozí denní limit zařízení.
                "AVATAR_RENDERS_PER_DAY": "1000"}
@@ -238,9 +282,11 @@ def main():
             selfies = [path]
         face_id = upload_faces(api, selfies[:5])
         log(f"identita {face_id}")
+        traits = wait_traits(api, face_id) if vl != "off" else None
+        log(f"rysy ze selfie: {json.dumps(traits, ensure_ascii=False) if traits is not None else 'nedoběhly'}")
 
         # 5. Rendery jeden po druhém.
-        summary = {"seed": args.seed, "synthetic_selfie": synthetic, "cases": []}
+        summary = {"seed": args.seed, "synthetic_selfie": synthetic, "traits": traits, "cases": []}
         for cid, preset, attrs in CASES:
             if args.only and args.only not in cid:
                 continue

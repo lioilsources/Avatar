@@ -8,9 +8,9 @@ appka ─HTTPS─► Cloudflare Tunnel ─► Caddy ─► avatar-api (JODA, AVA
                                               │ SQLite + soubory, fronta jobů
                                               ▼
                      avatar-worker (Mac M2, AVATAR_MODE=worker)
-                        │ práce ve frontě → sparkctl lease avatar comfyui …
+                        │ práce ve frontě → sparkctl lease avatar comfyui,vl …
                         ▼
-                     ComfyUI a trénink LoRA na Sparku (jen během lease)
+                     ComfyUI, vision model a trénink LoRA na Sparku (jen během lease)
 ```
 
 **Stav: Fáze 0 + Fáze 1 (LoRA track) hotové a ověřené na reálné GPU.
@@ -76,7 +76,8 @@ app/                      Flutter
 
 ComfyUI běží host-native na DGX Sparku (`spark:8188`, mimo Docker). GPU se
 bere přes broker: `make tunnel` jen tehdy, když ComfyUI běží v rámci lease
-(`sparkctl lease avatar comfyui …`).
+(`sparkctl lease avatar comfyui,vl …`). Stejný tunel vede i na vision model
+`vl` (`spark:8041`), který čte rysy ze selfie.
 
 Binárka má tři režimy (`AVATAR_MODE`):
 
@@ -87,7 +88,7 @@ Binárka má tři režimy (`AVATAR_MODE`):
 | `worker` | bere joby z API, GPU si půjčuje přes `sparkctl`, tunel si otevírá sám |
 
 ```bash
-# terminál 1 — tunel na ComfyUI
+# terminál 1 — tunel na ComfyUI a vision model
 cd api && make tunnel
 
 # terminál 2 — API s vestavěným workerem
@@ -161,13 +162,17 @@ Worker (režim `worker`; vestavěný worker režimu local čte trénink a cesty 
 | `AVATAR_WORKER_NAME` | `worker-<hostname>` | |
 | `AVATAR_SPARK_HOST` | `spark` | ssh alias GPU stroje (tunel, trénink, mazání) |
 | `AVATAR_SPARKCTL` | `sparkctl` | |
-| `AVATAR_LEASE_SERVICES` | `comfyui` | služby lease |
+| `AVATAR_LEASE_SERVICES` | `comfyui,vl` | služby lease oddělené čárkou (`vl` je add-on profilu comfy) |
 | `AVATAR_LEASE_MINUTES` | `60` | délka lease; 5 min před koncem se vrací a bere nový |
 | `AVATAR_LEASE_PRIORITY` | `20` | |
 | `AVATAR_WORKER_IDLE_SECONDS` | `120` | nečinnost, po které se lease vrátí (`sparkctl done`) |
 | `AVATAR_WORKER_POLL_SECONDS` | `10` | |
 | `AVATAR_TUNNEL_LOCAL_PORT` | `18188` | lokální konec ssh tunelu na ComfyUI |
 | `AVATAR_TUNNEL_REMOTE_PORT` | `8188` | |
+| `AVATAR_VL_TUNNEL_LOCAL_PORT` | `18041` | lokální konec ssh tunelu na vision model |
+| `AVATAR_VL_TUNNEL_REMOTE_PORT` | `8041` | |
+| `AVATAR_VL_MODEL` | `vl` | jméno modelu na OpenAI-kompatibilním serveru |
+| `AVATAR_VL_URL` | `http://127.0.0.1:18041` | jen režim local; `off` vypne čtení rysů |
 | `AVATAR_COMFY_TIMEOUT_SECONDS` | `300` | strop na jeden render |
 | `AVATAR_SPARK_COMFY_DIR` | podle cesty LoRA | kořen ComfyUI na GPU stroji (mazání `input/`, `output/`) |
 | `AVATAR_WORKER_DIR` | `$TMPDIR/avatar-worker` | pracovní kopie fotek pro trénink |
@@ -192,12 +197,12 @@ Překročený limit vrací 429, upload bez souhlasu 403.
 | `GET` | `/v1/attributes` | atributy pro editor: typ, skupina, volby, české názvy (bez prompt fragmentů) |
 | `POST` | `/v1/devices` | → `{device_id, device_token}`; token se ukládá jen jako hash, vrací se jednou |
 | `POST` | `/v1/consents` | `{version, adult: true, own_face: true}`; bez souhlasu nejde upload |
-| `POST` | `/v1/faces` | multipart `photos` → `face_id` |
-| `GET` | `/v1/faces/{id}` | včetně `photos_pruned` (retence) |
+| `POST` | `/v1/faces` | multipart `photos` → `face_id`; zařadí job `analyze` (rysy ze selfie) |
+| `GET` | `/v1/faces/{id}` | včetně `photos_pruned` (retence) a `traits` (rysy ze selfie, viz níže) |
 | `DELETE` | `/v1/faces/{id}` | smaže hned fotky, recepty a výsledky na API a zařadí job `delete` (LoRA a pracovní soubory na GPU stroji) |
 | `POST` | `/v1/faces/{id}/train` | zařadí trénink LoRA (job `train`) |
 | `GET` | `/v1/faces/{id}/train` | stav tréninku + verze identity |
-| `POST` | `/v1/renders` | `{face_id, preset_id, attrs, seed?}` → `job_id`, `stage: "čeká na GPU"` |
+| `POST` | `/v1/renders` | `{face_id, preset_id, attrs, seed?}` → `job_id`, `stage: "čeká na GPU"`; u stylizovaného presetu `from_photo` (doplněné rysy) |
 | `GET` | `/v1/renders/{id}` | stav |
 | `GET` | `/v1/renders/{id}/events` | SSE průběh |
 | `GET` | `/v1/renders/{id}/result` | PNG; po retenci 410 |
@@ -211,16 +216,36 @@ Worker (`Authorization: Bearer $WORKER_TOKEN`, hlavička `X-Avatar-Worker: <jmé
 |---|---|---|
 | `GET` | `/worker/v1/queue` | počty čekajících a běžících jobů podle typu |
 | `POST` | `/worker/v1/claim` | `{types: [...]}` → job se zadáním (render: hotový ComfyUI graf + vstupy), 204 = nic |
-| `GET` | `/worker/v1/jobs/{id}/inputs/{name}` | `ref`, `pose`, `photo-N` |
+| `GET` | `/worker/v1/jobs/{id}/inputs/{name}` | `ref` (render, analyze), `pose`, `photo-N` |
 | `POST` | `/worker/v1/jobs/{id}/heartbeat` | prodlouží claim |
 | `POST` | `/worker/v1/jobs/{id}/progress` | `{percent, stage, step, steps}` |
-| `POST` | `/worker/v1/jobs/{id}/result` | render: PNG; train: `{lora_name, trigger, size_mb}`; delete: `{}` |
+| `POST` | `/worker/v1/jobs/{id}/result` | render: PNG; train: `{lora_name, trigger, size_mb}`; delete: `{}`; analyze: `{content}` (surová odpověď modelu) |
 | `POST` | `/worker/v1/jobs/{id}/fail` | `{error, retry}` |
 | `POST` | `/worker/v1/jobs/{id}/release` | vrátí job do fronty bez započtení pokusu (ztracený lease) |
 
 Job, který drží worker a 5 minut neposlal heartbeat, se vrátí do fronty; po
 třetím pokusu končí chybou. 409 znamená, že job workeru už nepatří (vypršel nebo
 byla identita smazána).
+
+### Rysy ze selfie (`traits`)
+
+Po uploadu jde do fronty job `analyze`. Worker pošle referenční fotku vision
+modelu `vl` (Qwen2.5-VL přes vLLM na Sparku, `/v1/chat/completions`,
+teplota 0) se zadáním poskládaným z `data/attributes.yaml` a API odpověď
+vyfiltruje: zůstanou jen klíče `gender`, `age`, `beard`, `glasses`,
+`hair_color`, `hair_style` s volbami z tabulky (bez „podle fotky“; věk jen
+dospělý, nic pod `twenties`). Neúspěch analýzy identitu nijak neovlivní.
+
+`GET /v1/faces/{id}` vrací `traits`: `null` = analýza ještě nedoběhla,
+`{}` = nic jistého nenašla, jinak třeba `{"gender": "man", "age": "forties",
+"beard": "full_beard"}`. Appka podle nich předvyplní vzhled (jen co uživatel
+nezměnil; povinné pohlaví předvybere).
+
+Render stylizovaného presetu (`category` jiná než `realistic`) doplní
+z rysů atributy, které požadavek nechal prázdné nebo „podle fotky“
+(`original`, `unspecified`). Doplněné hodnoty jdou do receptu (`attrs`,
+seznam v `from_photo`), takže rerender vyjde stejně. Povinné `gender`
+musí dál poslat klient. Proč: [`docs/postava.md`](docs/postava.md#rysy-ze-selfie).
 
 ### Data a retence
 
@@ -231,6 +256,8 @@ byla identita smazána).
 - Smazání identity maže na API všechno hned; LoRA, pracovní fotky a referenční
   fotku v `input/` ComfyUI smaže worker jobem `delete` (jede i bez lease).
   Výstup renderu na GPU stroji maže worker hned po předání do API.
+- Rysy ze selfie se ukládají u identity a mažou se s ní. Fotka jde na vision
+  model jen v těle requestu na vlastní GPU stroj, nikam se tam neukládá.
 - Audit (`audit` v SQLite): registrace, souhlas, založení a smazání identity, retence.
 
 ## Nasazení

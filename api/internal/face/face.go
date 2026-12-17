@@ -44,6 +44,12 @@ type Face struct {
 	// Stav tréninku, aby UI mohlo nenápadně ukázat progress (§9.1).
 	TrainState TrainState `json:"train_state"`
 
+	// Traits jsou rysy přečtené ze selfie vision modelem (atribut → volba
+	// z atributové tabulky). nil = analýza ještě nedoběhla, prázdná mapa =
+	// doběhla, ale nic jistého nenašla. Je to odvozený údaj z fotky —
+	// maže se s identitou.
+	Traits map[string]string `json:"traits,omitempty"`
+
 	// PhotosPrunedAt je okamžik, kdy retence smazala zdrojové fotky
 	// (kromě RefCrop). Nula = fotky jsou ještě všechny.
 	PhotosPrunedAt time.Time `json:"-"`

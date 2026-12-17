@@ -20,6 +20,8 @@ const (
 	TypeTrain  JobType = "train"
 	// TypeDelete maže LoRA a pracovní soubory identity na GPU stroji.
 	TypeDelete JobType = "delete"
+	// TypeAnalyze čte rysy ze selfie vision modelem na GPU stroji.
+	TypeAnalyze JobType = "analyze"
 )
 
 type Status string
@@ -213,7 +215,8 @@ func (s *Store) CountJobsSince(ctx context.Context, deviceID string, typ JobType
 }
 
 // Claim přidělí workeru nejstarší čekající job z daných typů. Úklid má
-// přednost (GDPR a je levný), pak interaktivní rendery, nakonec trénink.
+// přednost (GDPR a je levný), pak interaktivní rendery a analýza selfie
+// (trvá pár sekund a appka na ni čeká), nakonec trénink.
 // Vrací nil, nil, když není co dělat.
 func (s *Store) Claim(ctx context.Context, worker string, types []JobType) (*Job, error) {
 	if len(types) == 0 {
@@ -232,7 +235,7 @@ func (s *Store) Claim(ctx context.Context, worker string, types []JobType) (*Job
 	}
 	var id string
 	err = tx.QueryRowContext(ctx, `SELECT id FROM jobs WHERE status = 'queued' AND type IN (`+ph+`)
-		ORDER BY CASE type WHEN 'delete' THEN 0 WHEN 'render' THEN 1 ELSE 2 END, created_at, rowid LIMIT 1`, args...).Scan(&id)
+		ORDER BY CASE type WHEN 'delete' THEN 0 WHEN 'render' THEN 1 WHEN 'analyze' THEN 1 ELSE 2 END, created_at, rowid LIMIT 1`, args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

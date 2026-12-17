@@ -17,6 +17,7 @@ import (
 	"github.com/ol1n/avatar/api/internal/preset"
 	"github.com/ol1n/avatar/api/internal/recipe"
 	"github.com/ol1n/avatar/api/internal/store"
+	"github.com/ol1n/avatar/api/internal/traits"
 )
 
 // stageWaitingForGPU je stav jobu, který čeká, až si ho vezme worker.
@@ -127,6 +128,15 @@ func (a *API) createRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Stylizovaný model podobu z IP-Adapteru neudrží a „podle fotky“
+	// nevidí. Co požadavek nechal na fotce, doplní rysy přečtené ze selfie.
+	// Výsledek jde do receptu, takže rerender vyjde stejně.
+	vec := req.Attrs
+	var fromPhoto []string
+	if f != nil && p.Category != "realistic" && len(f.Traits) > 0 {
+		vec, fromPhoto = traits.Fill(req.Attrs, f.Traits, a.table, supported)
+	}
+
 	// Vrstvy geometry a mask zatím nemají vykonavatele. Prompt fallback
 	// sice něco udělá, ale slabě — ať klient ví, že to zatím není ono.
 	// Vrstvy prompt a control (póza) se vynucují naplno.
@@ -149,7 +159,8 @@ func (a *API) createRender(w http.ResponseWriter, r *http.Request) {
 		FaceID:        req.FaceID,
 		PresetID:      p.ID,
 		PresetVersion: p.Version,
-		Attrs:         req.Attrs,
+		Attrs:         vec,
+		FromPhoto:     fromPhoto,
 		Seed:          seed,
 		CreatedAt:     a.now(),
 		ParentID:      req.ParentID,
@@ -170,6 +181,9 @@ func (a *API) createRender(w http.ResponseWriter, r *http.Request) {
 		"status":    store.StatusQueued,
 		"stage":     stageWaitingForGPU,
 		"events":    fmt.Sprintf("%s/v1/renders/%s/events", a.cfg.PublicBaseURL, job.ID),
+	}
+	if len(fromPhoto) > 0 {
+		resp["from_photo"] = fromPhoto
 	}
 	if len(degraded) > 0 {
 		resp["degraded_attrs"] = degraded
@@ -406,6 +420,7 @@ func (a *API) rerender(w http.ResponseWriter, r *http.Request) {
 		PresetID:      p.ID,
 		PresetVersion: p.Version,
 		Attrs:         rec.Attrs,
+		FromPhoto:     rec.FromPhoto,
 		Seed:          rec.Seed,
 		CreatedAt:     a.now(),
 		ParentID:      rec.ID,

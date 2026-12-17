@@ -10,9 +10,10 @@ const WorkerHeader = "X-Avatar-Worker"
 
 // Typy jobů.
 const (
-	TypeRender = "render"
-	TypeTrain  = "train"
-	TypeDelete = "delete"
+	TypeRender  = "render"
+	TypeTrain   = "train"
+	TypeDelete  = "delete"
+	TypeAnalyze = "analyze"
 )
 
 // Stats je stav fronty: počty čekajících a běžících jobů podle typu.
@@ -28,13 +29,14 @@ type ClaimRequest struct {
 
 // Claim je přidělený job se vším, co worker potřebuje.
 type Claim struct {
-	ID       string      `json:"id"`
-	Type     string      `json:"type"`
-	FaceID   string      `json:"face_id,omitempty"`
-	Attempts int         `json:"attempts"`
-	Render   *RenderSpec `json:"render,omitempty"`
-	Train    *TrainSpec  `json:"train,omitempty"`
-	Delete   *DeleteSpec `json:"delete,omitempty"`
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	FaceID   string       `json:"face_id,omitempty"`
+	Attempts int          `json:"attempts"`
+	Render   *RenderSpec  `json:"render,omitempty"`
+	Train    *TrainSpec   `json:"train,omitempty"`
+	Delete   *DeleteSpec  `json:"delete,omitempty"`
+	Analyze  *AnalyzeSpec `json:"analyze,omitempty"`
 }
 
 // Input je soubor, který worker stáhne z API (Path je relativní k API)
@@ -62,6 +64,19 @@ type TrainSpec struct {
 // DeleteSpec je úklid po smazané identitě na GPU stroji.
 type DeleteSpec struct {
 	LoRAName string `json:"lora_name,omitempty"`
+}
+
+// AnalyzeSpec je zadání čtení rysů ze selfie. Prompt staví API
+// z atributové tabulky, worker ho jen pošle vision modelu s fotkou.
+type AnalyzeSpec struct {
+	Prompt string `json:"prompt"`
+	Photo  Input  `json:"photo"`
+}
+
+// AnalyzeResult je surová odpověď vision modelu. Parsuje a filtruje ji
+// API, aby povolené hodnoty hlídalo jedno místo.
+type AnalyzeResult struct {
+	Content string `json:"content"`
 }
 
 // Progress je hlášení postupu (slouží zároveň jako heartbeat).
