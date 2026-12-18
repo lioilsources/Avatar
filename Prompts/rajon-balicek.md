@@ -34,8 +34,8 @@ portrait.png    portrét 512 × 512, sRGB, průhledné nebo jednobarevné pozad�
   "format": 1,
   "attrs_version": 2,
   "name": "Jirka",
-  "attrs": { "gender": "male", "build": "athletic", "skin_tone": "medium", "hair_style": "buzz_cut",
-             "hair_color": "black", "beard": "stubble", "outfit": "streetwear", "outfit_color": "olive",
+  "attrs": { "gender": "man", "ethnicity": "mediterranean", "build": "athletic", "hair_style": "buzz",
+             "hair_color": "black", "beard": "stubble", "outfit": "streetwear", "outfit_color": "green",
              "headwear": "cap", "glasses": "none" },
   "portrait": "portrait.png"
 }
@@ -52,8 +52,8 @@ portrait.png    portrét 512 × 512, sRGB, průhledné nebo jednobarevné pozad�
 
 Jen ty, které jsou poznat na figurce shora nebo v malém portrétu:
 
-`gender`, `build`, `height`, `skin_tone`, `hair_style`, `hair_color`, `beard`, `outfit`,
-`outfit_color`, `headwear`, `glasses`.
+`gender`, `ethnicity` (barva pleti figurky), `build`, `height`, `hair_style`, `hair_color`,
+`beard`, `outfit`, `outfit_color`, `headwear`, `glasses`.
 
 Seznam je v `data/rajon.yaml`, aby ho Rajón mohl převzít skriptem (`tool/avatar/sync_attrs.py`
 v repu Rajón čte `attributes.yaml` a `rajon.yaml`). Při změně klíčů v `attributes.yaml`
