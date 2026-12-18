@@ -8,6 +8,13 @@
 # Render a trénink tu neběží: worker na Macu si bere joby přes /worker/v1.
 name: avatar
 
+# Rotace logů pro všechny služby (pravidlo JODY: limit paměti + rotace logů).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   avatar-api:
     build:
@@ -30,6 +37,7 @@ services:
     networks:
       - avatar
     mem_limit: 512m
+    logging: *logging
     healthcheck:
       test: ["CMD", "/avatar-api", "healthcheck"]
       interval: 30s
@@ -47,6 +55,8 @@ services:
       - caddy-config:/config
     networks:
       - avatar
+    mem_limit: 128m
+    logging: *logging
     depends_on:
       avatar-api:
         condition: service_healthy
@@ -64,6 +74,8 @@ services:
       - ./cloudflared:/etc/cloudflared:ro
     networks:
       - avatar
+    mem_limit: 128m
+    logging: *logging
     depends_on:
       - caddy
 
