@@ -17,6 +17,15 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// Render, který appka sledovala, když ji systém uspal nebo zabil.
+class PendingRender {
+  final String jobId;
+  final String presetId;
+  final String? faceId;
+  const PendingRender(
+      {required this.jobId, required this.presetId, this.faceId});
+}
+
 /// Verze textu souhlasu. Změna textu = nová verze = souhlas znovu.
 const String kConsentVersion = '2026-12-16';
 
@@ -34,6 +43,9 @@ class ApiClient {
   ApiClient({required this.baseUrl, http.Client? client, DeviceStore? store})
       : _http = client ?? http.Client(),
         store = store ?? MemoryDeviceStore();
+
+  /// Jak dlouho smí SSE stream mlčet, než se bere jako mrtvý.
+  Duration sseStallTimeout = const Duration(seconds: 45);
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
@@ -154,6 +166,31 @@ class ApiClient {
     return traits?.map((k, v) => MapEntry(k, v as String));
   }
 
+  /// Zapamatuje si rozběhnutý render, aby ho šlo napojit i po zabití appky.
+  Future<void> savePendingRender(
+          {required String jobId, required String presetId, String? faceId}) =>
+      store.writePendingRender(jsonEncode(
+          {'job_id': jobId, 'preset_id': presetId, 'face_id': ?faceId}));
+
+  /// Rozběhnutý render z minula, nebo null.
+  Future<PendingRender?> readPendingRender() async {
+    final raw = await store.readPendingRender();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      return PendingRender(
+        jobId: j['job_id'] as String,
+        presetId: j['preset_id'] as String,
+        faceId: j['face_id'] as String?,
+      );
+    } catch (_) {
+      await store.writePendingRender(null);
+      return null;
+    }
+  }
+
+  Future<void> clearPendingRender() => store.writePendingRender(null);
+
   /// Zařadí render do fronty. Vrací job.
   Future<RenderJob> createRender({
     required String faceId,
@@ -198,9 +235,13 @@ class ApiClient {
     }
 
     String? event;
+    // Server posílá heartbeat každých 15 s. Ticho delší než [sseStallTimeout]
+    // znamená mrtvé spojení (typicky po uspání appky) — volající se napojí
+    // znovu.
     await for (final line in resp.stream
         .transform(utf8.decoder)
-        .transform(const LineSplitter())) {
+        .transform(const LineSplitter())
+        .timeout(sseStallTimeout)) {
       if (line.startsWith(':')) continue; // heartbeat
 
       if (line.startsWith('event:')) {

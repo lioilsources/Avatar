@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/preset.dart';
 import '../models/render_job.dart';
 import '../services/api_client.dart';
+import '../services/render_follower.dart';
 
 /// Obrazovka s průběhem renderu a výsledkem.
 class ResultScreen extends StatefulWidget {
@@ -26,11 +27,13 @@ class ResultScreen extends StatefulWidget {
   State<ResultScreen> createState() => _ResultScreenState();
 }
 
-class _ResultScreenState extends State<ResultScreen> {
+class _ResultScreenState extends State<ResultScreen>
+    with WidgetsBindingObserver {
   late RenderJob _job;
-  StreamSubscription<RenderJob>? _sub;
-  Timer? _pollTimer;
+  RenderFollower? _follower;
+  bool _interrupted = false;
   Uint8List? _image;
+  bool _loadingImage = false;
   String? _error;
 
   TrainStatus? _train;
@@ -40,17 +43,36 @@ class _ResultScreenState extends State<ResultScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _job = widget.job;
-    _watch();
+    _follow();
     if (widget.faceId != null) _watchTraining();
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
-    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _follower?.dispose();
+    // Uživatel odešel sám — po restartu appky ho sem nevracíme. (Zabití
+    // appky systémem dispose nevolá, takže tam záznam zůstane.)
+    unawaited(widget.api.clearPendingRender());
     _trainTimer?.cancel();
     super.dispose();
+  }
+
+  /// Uspání appky zabije spojení; po návratu se napojíme znovu
+  /// (vzor z Ol1nLLM, `_resumeInFlightJob`).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+        _follower?.pause();
+      case AppLifecycleState.resumed:
+        _follower?.resume();
+        // Stažení obrázku mohlo umřít uprostřed spánku.
+        if (_job.status == JobStatus.done && _image == null) _loadImage();
+      default:
+    }
   }
 
   /// Sleduje trénink na pozadí. Interval je dlouhý schválně — je to
@@ -82,9 +104,11 @@ class _ResultScreenState extends State<ResultScreen> {
     try {
       final job = await widget.api.rerender(recipeId);
       if (!mounted) return;
+      await widget.api.savePendingRender(
+          jobId: job.id, presetId: widget.preset.id, faceId: widget.faceId);
+      if (!mounted) return;
       setState(() => _job = job);
-      _sub?.cancel();
-      _watch();
+      _follow();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
@@ -93,38 +117,17 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
-  void _watch() {
-    _sub = widget.api.watchRender(_job.id).listen(
-      _apply,
-      onError: (_) {
-        // SSE se nepovedlo — spadneme na polling. Uživatel nemá poznat
-        // rozdíl, jen se progress bude aktualizovat po sekundách.
-        _startPolling();
+  void _follow() {
+    _follower?.dispose();
+    _interrupted = false;
+    _follower = RenderFollower.forApi(
+      widget.api,
+      _job.id,
+      onUpdate: _apply,
+      onInterrupted: (v) {
+        if (mounted) setState(() => _interrupted = v);
       },
-      onDone: () {
-        // Stream skončil bez terminálního stavu — dotáhneme ho dotazem.
-        if (!_job.isTerminal) _refreshOnce();
-      },
-    );
-  }
-
-  void _startPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 1), (t) async {
-      if (_job.isTerminal) {
-        t.cancel();
-        return;
-      }
-      await _refreshOnce();
-    });
-  }
-
-  Future<void> _refreshOnce() async {
-    try {
-      _apply(await widget.api.getRender(_job.id));
-    } catch (_) {
-      // Jeden neúspěšný dotaz nic neznamená — další tik to zkusí znovu.
-    }
+    )..start();
   }
 
   void _apply(RenderJob j) {
@@ -134,18 +137,54 @@ class _ResultScreenState extends State<ResultScreen> {
     if (j.status == JobStatus.done && _image == null) {
       _loadImage();
     } else if (j.status == JobStatus.error) {
+      unawaited(widget.api.clearPendingRender());
       setState(() => _error = j.error ?? 'render selhal');
     }
   }
 
+  /// Stáhne výsledek. Síťová chyba (uspání, blik) není selhání renderu:
+  /// zkusí to znovu a pak znovu po návratu appky do popředí.
   Future<void> _loadImage() async {
+    if (_loadingImage) return;
+    _loadingImage = true;
     try {
-      final bytes = await widget.api.fetchResult(_job.id);
-      if (!mounted) return;
-      setState(() => _image = bytes);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString());
+      for (var attempt = 0;; attempt++) {
+        try {
+          final bytes = await widget.api.fetchResult(_job.id);
+          if (!mounted) return;
+          unawaited(widget.api.clearPendingRender());
+          setState(() {
+            _image = bytes;
+            _interrupted = false;
+          });
+          return;
+        } on ApiException catch (e) {
+          // Server odpověděl, že výsledek nemá — opakování to nespraví.
+          if (!mounted) return;
+          unawaited(widget.api.clearPendingRender());
+          setState(() => _error = e.toString());
+          return;
+        } catch (_) {
+          if (!mounted) return;
+          if (attempt >= 2) {
+            setState(() => _interrupted = true);
+            return;
+          }
+          await Future<void>.delayed(const Duration(seconds: 3));
+          if (!mounted) return;
+        }
+      }
+    } finally {
+      _loadingImage = false;
+    }
+  }
+
+  void _retry() {
+    setState(() => _interrupted = false);
+    if (_job.status == JobStatus.done) {
+      _loadImage();
+    } else {
+      _follower?.resume();
     }
   }
 
@@ -165,7 +204,9 @@ class _ResultScreenState extends State<ResultScreen> {
                 onRerender: _rerender,
               ),
             JobStatus.error => _Failure(message: _error ?? 'render selhal'),
-            _ => RenderProgress(job: _job),
+            _ when _error != null => _Failure(message: _error!),
+            _ => RenderProgress(
+                job: _job, interrupted: _interrupted, onRetry: _retry),
           },
         ),
       ),
@@ -177,7 +218,14 @@ class _ResultScreenState extends State<ResultScreen> {
 /// půjčuje přes broker a první render po pauze může chvíli trvat.
 class RenderProgress extends StatelessWidget {
   final RenderJob job;
-  const RenderProgress({super.key, required this.job});
+
+  /// Spojení se serverem se přerušilo a automatické pokusy došly.
+  /// Render na serveru běží dál, jde jen o to znovu se napojit.
+  final bool interrupted;
+  final VoidCallback? onRetry;
+
+  const RenderProgress(
+      {super.key, required this.job, this.interrupted = false, this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -213,6 +261,20 @@ class RenderProgress extends StatelessWidget {
         if (job.percent > 0) ...[
           const SizedBox(height: 4),
           Text('${job.percent.toStringAsFixed(0)} %'),
+        ],
+        if (interrupted) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Spojení se přerušilo. Render na serveru běží dál.',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Zkusit znovu'),
+          ),
         ],
       ],
     );

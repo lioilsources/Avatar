@@ -112,9 +112,12 @@ class _UploadScreenState extends State<UploadScreen> {
           _prefillTraits();
         });
         return;
-      } catch (e) {
+      } on ApiException catch (e) {
         debugPrint('rysy ze selfie se nenačetly: $e');
         return;
+      } catch (e) {
+        // Síťový blik nebo uspání appky: další kolo to zkusí znovu.
+        debugPrint('rysy ze selfie zatím nejdou načíst: $e');
       }
     }
   }
@@ -134,6 +137,39 @@ class _UploadScreenState extends State<UploadScreen> {
     setState(() => _look = result);
   }
 
+  Future<void> _openResult(RenderJob job, Preset preset, String? faceId) =>
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ResultScreen(
+              api: widget.api, job: job, preset: preset, faceId: faceId),
+        ),
+      );
+
+  /// Systém appku během renderu zabil: po startu se na render napojíme
+  /// znovu (jako `_load()` v Ol1nLLM). Neznámý nebo smazaný job se zahodí.
+  Future<void> _resumePendingRender() async {
+    final pending = await widget.api.readPendingRender();
+    if (pending == null) return;
+    final preset = _presets.where((p) => p.id == pending.presetId).firstOrNull;
+    if (preset == null) {
+      await widget.api.clearPendingRender();
+      return;
+    }
+    RenderJob job;
+    try {
+      job = await widget.api.getRender(pending.jobId);
+    } on ApiException {
+      await widget.api.clearPendingRender();
+      return;
+    } catch (e) {
+      // Síť zatím není; záznam necháme na příští start.
+      debugPrint('rozběhnutý render se nepodařilo dohledat: $e');
+      return;
+    }
+    if (!mounted) return;
+    await _openResult(job, preset, pending.faceId);
+  }
+
   Future<void> _loadPresets() async {
     try {
       final list = await widget.api.listPresets();
@@ -145,6 +181,7 @@ class _UploadScreenState extends State<UploadScreen> {
         _selected = list.where((p) => p.profile == 'final').firstOrNull ??
             list.firstOrNull;
       });
+      unawaited(_resumePendingRender());
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'Nepodařilo se načíst presety: $e');
@@ -236,13 +273,10 @@ class _UploadScreenState extends State<UploadScreen> {
         attrs: _look.toJson(),
       );
 
+      await widget.api.savePendingRender(
+          jobId: job.id, presetId: preset.id, faceId: faceId);
       if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => ResultScreen(
-            api: widget.api, job: job, preset: preset, faceId: faceId),
-        ),
-      );
+      await _openResult(job, preset, faceId);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
