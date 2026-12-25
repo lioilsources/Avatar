@@ -18,12 +18,18 @@ abstract class DeviceStore {
   /// Identity, které tohle zařízení nahrálo — kvůli „Smazat moje data“.
   Future<List<String>> readFaces();
   Future<void> writeFaces(List<String> ids);
+
+  /// Rozběhnutý render (JSON: job_id, preset_id, face_id), aby šel po
+  /// uspání nebo zabití appky znovu napojit. Null = žádný.
+  Future<String?> readPendingRender();
+  Future<void> writePendingRender(String? json);
 }
 
 class SecureDeviceStore implements DeviceStore {
   static const _token = 'device_token';
   static const _consent = 'consent_version';
   static const _faces = 'face_ids';
+  static const _pending = 'pending_render';
 
   final FlutterSecureStorage _s;
   SecureDeviceStore([FlutterSecureStorage? storage])
@@ -54,6 +60,13 @@ class SecureDeviceStore implements DeviceStore {
   @override
   Future<void> writeFaces(List<String> ids) =>
       _s.write(key: _faces, value: ids.join(','));
+
+  @override
+  Future<String?> readPendingRender() => _s.read(key: _pending);
+  @override
+  Future<void> writePendingRender(String? json) => json == null
+      ? _s.delete(key: _pending)
+      : _s.write(key: _pending, value: json);
 }
 
 /// Paměťové úložiště pro testy a pro běh bez Keychainu.
@@ -61,6 +74,7 @@ class MemoryDeviceStore implements DeviceStore {
   String? token;
   String? consent;
   List<String> faces = [];
+  String? pendingRender;
 
   MemoryDeviceStore({this.token, this.consent});
 
@@ -82,4 +96,9 @@ class MemoryDeviceStore implements DeviceStore {
   Future<List<String>> readFaces() async => List.of(faces);
   @override
   Future<void> writeFaces(List<String> ids) async => faces = List.of(ids);
+
+  @override
+  Future<String?> readPendingRender() async => pendingRender;
+  @override
+  Future<void> writePendingRender(String? json) async => pendingRender = json;
 }
