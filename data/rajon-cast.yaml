@@ -56,7 +56,7 @@ cast:
     seed: 61017
     attrs: {gender: woman, age: sixties, ethnicity: nordic, build: slim, hair_style: bob, hair_color: white, outfit: business, outfit_color: black, headwear: none, glasses: round, mood: serious}
   - name: Rafi
-    seed: 61018
+    seed: 61027
     attrs: {gender: man, age: forties, ethnicity: south_asian, build: plus_size, hair_style: short, hair_color: black, beard: moustache, outfit: casual, outfit_color: purple, headwear: beret, glasses: none, mood: smiling}
   - name: Nia
     seed: 61019
