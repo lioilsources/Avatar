@@ -62,7 +62,7 @@ musí test v tomhle repu ověřit, že každý klíč a každá volba v `rajon.y
 ### 2.3 Portrét
 
 - Nový preset `rajon-portrait`: hlava a ramena zepředu, mírně z nadhledu, výraz sebevědomý
-  (atribut `mood`), kreslený styl s čistými obrysy, aby seděl k vektorové grafice hry.
+  (atribut `mood`), realističtější malba (rozhodnutí 29. 12. 2026, viz `rajon-cast-handoff.md`).
   Konkrétní model vybrat z `data/licenses.yaml`; tier `blocked` nepoužít.
 - Pozadí jednobarevné (`#1E1F24`) nebo průhledné; Rajón ho ořízne do kruhu nebo čtverce.
 - Výstup 1024 px, do balíčku zmenšený na 512 px.
