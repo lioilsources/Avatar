@@ -46,6 +46,7 @@ deploy-scripts:
 
 build:
 	CGO_ENABLED=0 go build -o bin/avatar-api ./cmd/avatar-api
+	CGO_ENABLED=0 go build -o bin/rajon-pack ./cmd/rajon-pack
 
 # Image pro JODU (kontext je kořen repa kvůli data/).
 docker:

@@ -1,0 +1,17 @@
+# Atributy, které čte hra Rajón (repo lioilsources/Rajon, tool/avatar/rajon_attrs.yaml).
+# Jen to, co je poznat na figurce shora nebo v malém portrétu. První volba je výchozí
+# v Rajónu. Každý klíč a volba musí existovat v attributes.yaml (hlídá go test
+# ./internal/rajon/). Změna klíčů = nová verze a ozve se v Rajónu při sync_attrs.py --check.
+version: 2
+attributes:
+  gender: [man, woman, androgynous]
+  ethnicity: [mediterranean, nordic, latin_american, middle_eastern, south_asian, east_asian, southeast_asian, african]
+  build: [average, slim, athletic, muscular, plus_size]
+  height: [average, petite, tall]
+  hair_style: [short, buzz, bald, undercut, mohawk, bob, long_straight, curly, afro, dreadlocks, ponytail, bun]
+  hair_color: [dark_brown, black, brown, blonde, platinum, red, grey, white, blue, pink, green]
+  beard: [none, stubble, short_beard, full_beard, goatee, moustache]
+  outfit: [streetwear, casual, shirt_jeans, tank_top, leather, business, knitwear, sportswear, punk, gangsta]
+  outfit_color: [grey, black, white, red, blue, green, pink, purple, gold, beige]
+  headwear: [none, cap, beanie, hat, beret, headscarf]
+  glasses: [none, glasses, round, sunglasses]

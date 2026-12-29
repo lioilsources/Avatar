@@ -191,6 +191,9 @@ func (a *API) listPresets(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]presetDTO, 0, len(list))
 	for _, p := range list {
+		if p.Hidden {
+			continue
+		}
 		dto := presetDTO{
 			ID:            p.ID,
 			Version:       p.Version,

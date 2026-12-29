@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Vyrenderuje vestavěné obsazení pro hru Rajón a složí z něj balíčky .rajon.
+
+Recepty jsou v data/rajon-cast.yaml (vymyšlení lidé, preset rajon-portrait,
+render bez identity). GPU jen přes broker:
+  sparkctl exec avatar comfyui 60 20 "avatar: obsazení pro Rajón" -- \\
+      bin/rajon-cast --limit 5          # pilot s pěti
+  sparkctl exec avatar comfyui 120 20 "avatar: obsazení pro Rajón" -- \\
+      bin/rajon-cast                    # celá dávka
+
+Postup: vlastní ssh tunel na ComfyUI (na volném portu, cizí tunel se nikdy
+nepoužije), kontrola grafu proti /object_info, lokální API, rendery jeden
+po druhém do <out>/raw/, pak výměna pozadí za jednotnou barvu (BiRefNet na
+ComfyUI) do <out>/png/, balíčky přes api/bin/rajon-pack, CREDITS.md a galerie
+index.html. Hotové rendery přeskočí, takže jde navázat; výměna pozadí běží
+vždy znovu. Vadný kus: změň mu v yaml seed a smaž jeho png v <out>/raw/.
+
+Výstup (default run/rajon-cast/) nenese tvář skutečného člověka, Rajón ho
+smí přibalit do hry.
+"""
+import argparse
+import html
+import importlib.machinery
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+import uuid
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Sdílené pomocné funkce (HTTP, render přes API) z bin/verify-fullbody.
+_loader = importlib.machinery.SourceFileLoader("verify_fullbody", os.path.join(ROOT, "bin", "verify-fullbody"))
+_spec = importlib.util.spec_from_loader("verify_fullbody", _loader)
+vf = importlib.util.module_from_spec(_spec)
+_loader.exec_module(vf)
+
+
+# Jednotné pozadí karet ve hře; prompt barvu neudrží, proto se po renderu
+# vymění. BiRefNet je MIT (data/licenses.yaml, auxiliary.birefnet).
+BACKGROUND = "#1E1F24"
+BG_MODEL = "BiRefNet-general"
+
+
+def log(msg):
+    print(f"[rajon-cast] {msg}", flush=True)
+
+
+def slug(name):
+    """Jméno → název souboru: „Děda Venca“ → deda-venca."""
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return "-".join("".join(c if c.isalnum() else " " for c in s).split())
+
+
+def load_cast(path):
+    data = yaml.safe_load(open(path))
+    cast = data["cast"]
+    slugs = [slug(c["name"]) for c in cast]
+    if len(set(slugs)) != len(slugs):
+        raise SystemExit("dvě postavy mají stejný název souboru")
+    return data["preset"], cast
+
+
+def checkpoint_credit(preset_id):
+    preset = json.load(open(os.path.join(ROOT, "data", "presets", f"{preset_id}.json")))
+    lic = yaml.safe_load(open(os.path.join(ROOT, "data", "licenses.yaml")))
+    ck = lic["checkpoints"][preset["checkpoint"]]
+    return preset, {"key": preset["checkpoint"], "file": ck["file"], "license": ck["license"], "source": ck.get("source", "")}
+
+
+def comfy_check_background(comfy):
+    """Ověří, že ComfyUI má uzel BiRefNetRMBG s potřebným modelem."""
+    try:
+        with urllib.request.urlopen(comfy + "/object_info/BiRefNetRMBG", timeout=30) as r:
+            info = json.load(r)["BiRefNetRMBG"]
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"ComfyUI nemá uzel BiRefNetRMBG: {e}")
+    if BG_MODEL not in info["input"]["required"]["model"][0]:
+        raise SystemExit(f"BiRefNetRMBG nenabízí model {BG_MODEL}")
+
+
+def comfy_replace_background(comfy, src, dest):
+    """Nahraje render do ComfyUI, vymění pozadí za BACKGROUND a uloží výsledek."""
+    name = f"rajon-{uuid.uuid4().hex}.png"
+    boundary = uuid.uuid4().hex
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
+            "Content-Type: image/png\r\n\r\n").encode() + open(src, "rb").read() + \
+        f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(comfy + "/upload/image", data=body, method="POST",
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        uploaded = json.load(r)["name"]
+    graph = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
+        "2": {"class_type": "BiRefNetRMBG", "inputs": {
+            "image": ["1", 0], "model": BG_MODEL, "mask_blur": 1, "mask_offset": 0,
+            "invert_output": False, "refine_foreground": True,
+            "background": "Color", "background_color": BACKGROUND}},
+        "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0], "filename_prefix": "rajon-bg"}},
+    }
+    req = urllib.request.Request(comfy + "/prompt", data=json.dumps({"prompt": graph}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        prompt_id = json.load(r)["prompt_id"]
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        with urllib.request.urlopen(f"{comfy}/history/{prompt_id}", timeout=30) as r:
+            hist = json.load(r).get(prompt_id)
+        if hist:
+            status = hist.get("status", {})
+            if status.get("status_str") == "error":
+                raise RuntimeError(f"výměna pozadí selhala: {status.get('messages')}")
+            images = hist.get("outputs", {}).get("3", {}).get("images")
+            if images:
+                q = urllib.parse.urlencode({k: images[0][k] for k in ("filename", "subfolder", "type")})
+                with urllib.request.urlopen(f"{comfy}/view?{q}", timeout=60) as r:
+                    data = r.read()
+                tmp = dest + ".tmp"
+                open(tmp, "wb").write(data)
+                os.replace(tmp, dest)
+                return
+        time.sleep(1)
+    raise RuntimeError("výměna pozadí nedoběhla do 5 minut")
+
+
+def write_credits(out, preset, ck, entries):
+    lines = [
+        "# Obsazení pro Rajón: původ portrétů",
+        "",
+        "Portréty vymyšlených lidí, vyrenderované bez fotky skutečného člověka",
+        f"(Avatar, preset `{preset['id']}` v{preset['version']}, `bin/rajon-cast`).",
+        "",
+        f"- Model: {ck['file']} (`{ck['key']}`), licence {ck['license']}, {ck['source']}",
+        "- Render: ComfyUI, SDXL, bez IP-Adapteru a bez LoRA",
+        f"- Pozadí: vyměněné za {BACKGROUND} přes BiRefNet ({BG_MODEL}, licence MIT)",
+        "",
+        "| Postava | Balíček | Seed |",
+        "|---|---|---|",
+    ]
+    for e in entries:
+        if e.get("ok"):
+            lines.append(f"| {e['name']} | {e['slug']}.rajon | {e['seed']} |")
+    open(os.path.join(out, "CREDITS.md"), "w").write("\n".join(lines) + "\n")
+
+
+def write_index(out, preset, entries):
+    cards = []
+    for e in entries:
+        if e.get("ok"):
+            img = f'<img src="png/{html.escape(e["slug"])}.png" loading="lazy">'
+        else:
+            img = f'<pre>{html.escape(str(e.get("error")))}</pre>'
+        attrs = ", ".join(f"{k}: {v}" for k, v in e["attrs"].items())
+        cards.append(f'<figure>{img}<figcaption><b>{html.escape(e["name"])}</b> · seed {e["seed"]}'
+                     f' · {e.get("seconds", "–")} s<br><small>{html.escape(attrs)}</small></figcaption></figure>')
+    ok = sum(1 for e in entries if e.get("ok"))
+    page = f"""<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>Obsazení pro Rajón</title>
+<style>body{{font:14px system-ui;background:#1E1F24;color:#ddd;margin:16px}}
+main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}}
+img{{width:100%;border-radius:8px}}small{{color:#999}}</style>
+<h1>Obsazení pro Rajón</h1><p>preset {html.escape(preset['id'])} v{preset['version']} · ok {ok} / {len(entries)}</p>
+<main>{''.join(cards)}</main></html>"""
+    open(os.path.join(out, "index.html"), "w").write(page)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cast", default=os.path.join(ROOT, "data", "rajon-cast.yaml"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "run", "rajon-cast"))
+    ap.add_argument("--limit", type=int, help="jen prvních N postav (pilot)")
+    ap.add_argument("--only", help="jen postavy, jejichž název souboru obsahuje tento text")
+    ap.add_argument("--ssh-host", default=os.environ.get("SPARK", "spark"))
+    args = ap.parse_args()
+
+    preset_id, cast = load_cast(args.cast)
+    if args.limit:
+        cast = cast[:args.limit]
+    if args.only:
+        cast = [c for c in cast if args.only in slug(c["name"])]
+    preset, ck = checkpoint_credit(preset_id)
+
+    raw_dir = os.path.join(args.out, "raw")
+    png_dir = os.path.join(args.out, "png")
+    os.makedirs(raw_dir, exist_ok=True)
+    os.makedirs(png_dir, exist_ok=True)
+    children = []  # jen vlastní procesy, ukončují se podle PID
+
+    def cleanup(*_):
+        for p in reversed(children):
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(10)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+
+    signal.signal(signal.SIGTERM, lambda *a: (cleanup(), sys.exit(143)))
+    try:
+        # 1. Vlastní tunel na volném portu. Port, na kterém už něco odpovídá,
+        #    může patřit cizímu ComfyUI — tam nic nenahrávat.
+        port = vf.free_port()
+        comfy = f"http://127.0.0.1:{port}"
+        log(f"tunel na ComfyUI přes {args.ssh_host} (port {port})")
+        children.append(subprocess.Popen(
+            ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-L", f"{port}:127.0.0.1:8188", args.ssh_host]))
+        vf.wait_for(lambda: vf.reachable(comfy), 30, "ComfyUI přes tunel")
+
+        # 2. Graf presetu proti /object_info.
+        graph = os.path.join(ROOT, "data", "workflows", f"{preset_id}.api.json")
+        if subprocess.call([os.path.join(ROOT, "bin", "check-workflows"), "--comfy", comfy, graph]) != 0:
+            log("graf nesedí na ComfyUI, končím")
+            return 1
+        comfy_check_background(comfy)
+
+        # 3. API a balicí nástroj.
+        subprocess.check_call(["make", "-s", "build"], cwd=os.path.join(ROOT, "api"))
+        api_port = vf.free_port()
+        api = f"http://127.0.0.1:{api_port}"
+        env = {**os.environ,
+               "AVATAR_LISTEN_ADDR": f"127.0.0.1:{api_port}",
+               "AVATAR_PUBLIC_BASE_URL": api,
+               "AVATAR_DATA_DIR": os.path.join(ROOT, "data"),
+               "AVATAR_STORAGE_DIR": os.path.join(args.out, "storage"),
+               "AVATAR_COMFY_URL": comfy,
+               "AVATAR_VL_URL": "off",
+               "AVATAR_MODE": "local",
+               "AVATAR_RENDERS_PER_DAY": "1000"}
+        api_log = open(os.path.join(args.out, "api.log"), "a")
+        children.append(subprocess.Popen([os.path.join(ROOT, "api", "bin", "avatar-api")],
+                                         env=env, stdout=api_log, stderr=subprocess.STDOUT))
+
+        def healthy():
+            try:
+                return vf.http_json("GET", api + "/health", timeout=5).get("comfyui") == "ok"
+            except Exception:  # noqa: BLE001
+                return False
+        vf.wait_for(healthy, 60, "API /health")
+        token = vf.http_json("POST", api + "/v1/devices")["device_token"]
+        vf.AUTH["Authorization"] = f"Bearer {token}"
+
+        # 4. Rendery a balíčky.
+        entries = []
+        for c in cast:
+            e = {"name": c["name"], "slug": slug(c["name"]), "seed": c["seed"], "attrs": c["attrs"]}
+            raw = os.path.join(raw_dir, f"{e['slug']}.png")
+            dest = os.path.join(png_dir, f"{e['slug']}.png")
+            if os.path.exists(raw):
+                log(f"{e['name']}: render hotový, přeskakuju")
+                e.update(ok=True, skipped=True)
+            else:
+                log(f"{e['name']}: seed {e['seed']}")
+                e.update(vf.render(api, preset_id, c["attrs"], c["seed"], None, raw))
+                log(f"{e['name']}: {'ok' if e['ok'] else 'CHYBA ' + str(e.get('error'))} {e.get('seconds', '')} s")
+            if e["ok"]:
+                try:
+                    comfy_replace_background(comfy, raw, dest)
+                except Exception as err:  # noqa: BLE001
+                    e.update(ok=False, error=str(err))
+                    log(f"{e['name']}: CHYBA pozadí {err}")
+            if e["ok"]:
+                subprocess.check_call([
+                    os.path.join(ROOT, "api", "bin", "rajon-pack"), "-data", os.path.join(ROOT, "data"),
+                    "-name", e["name"], "-attrs", json.dumps(c["attrs"]), "-png", dest,
+                    "-out", os.path.join(args.out, f"{e['slug']}.rajon")])
+            entries.append(e)
+
+        # 5. Souhrn.
+        write_credits(args.out, preset, ck, entries)
+        write_index(args.out, preset, entries)
+        ok = sum(1 for e in entries if e["ok"])
+        json.dump({"preset": preset_id, "ok": ok, "failed": len(entries) - ok, "cast": entries},
+                  open(os.path.join(args.out, "summary.json"), "w"), ensure_ascii=False, indent=2)
+        log(f"hotovo: ok {ok}, chyb {len(entries) - ok} → {os.path.join(args.out, 'index.html')}")
+        return 0 if ok == len(entries) else 1
+    finally:
+        cleanup()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -182,6 +182,11 @@
       "description": "Deklarace autora presetu. Loader ji křížově ověří proti licenses.yaml a při rozporu si vezme ten PŘÍSNĚJŠÍ z obou — preset si nemůže sám sobě povolit blocked checkpoint."
     },
     "thumbnail": { "type": "string" },
+    "hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "Preset jen pro dávky (např. obsazení pro Rajón). Katalog /v1/presets ho appce nenabízí, render přes jeho id funguje dál."
+    },
     "label": {
       "type": "object",
       "additionalProperties": { "type": "string" },
