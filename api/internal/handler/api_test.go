@@ -137,6 +137,10 @@ func TestPresetsEndpointMarksFullBodyPresets(t *testing.T) {
 			}
 		}
 	}
+	// Preset jen pro dávky appka nedostane.
+	if seen["rajon-portrait"] {
+		t.Error("katalog nabízí skrytý preset rajon-portrait")
+	}
 	for _, id := range []string{"fullbody-studio", "fullbody-studio-preview", "fullbody-anime", "studio-headshot"} {
 		if !seen[id] {
 			t.Errorf("preset %s v katalogu chybí", id)

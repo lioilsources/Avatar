@@ -1,0 +1,110 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "RealVisXL_V5.0.safetensors"
+    },
+    "_meta": {
+      "title": "checkpoint"
+    }
+  },
+  "20": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "1",
+        1
+      ],
+      "text": "digital oil painting, painterly portrait of a person, close-up bust portrait, head and shoulders only, face fills the upper half of the frame, front view, seen slightly from above, confident look, visible brush strokes, soft painted texture, realistic proportions, plain flat dark charcoal background, centered, highly detailed painting, fine art"
+    },
+    "_meta": {
+      "title": "positive"
+    }
+  },
+  "21": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "1",
+        1
+      ],
+      "text": "nsfw, nude, naked, nudity, explicit, sexual, lingerie, underwear, swimsuit, bikini, bra, cleavage, bare midriff, revealing clothes, child, minor, loli, teen, teenager, underage, photograph, photo, photorealistic, hyperrealistic, dslr, film grain, skin pores, cartoon, anime, comic, line art, thick outlines, cel shading, 3d render, busy background, scenery, multiple people, full body, half body, waist, hands, cropped head, deformed, disfigured, blurry, watermark, text, signature"
+    },
+    "_meta": {
+      "title": "negative"
+    }
+  },
+  "30": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "ref.png"
+    },
+    "_meta": {
+      "title": "ref foto"
+    }
+  },
+  "80": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "batch_size": 1,
+      "height": 1024,
+      "width": 1024
+    }
+  },
+  "81": {
+    "class_type": "KSampler",
+    "inputs": {
+      "cfg": 5.5,
+      "denoise": 1,
+      "latent_image": [
+        "80",
+        0
+      ],
+      "model": [
+        "1",
+        0
+      ],
+      "negative": [
+        "21",
+        0
+      ],
+      "positive": [
+        "20",
+        0
+      ],
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "karras",
+      "seed": 42,
+      "steps": 30
+    },
+    "_meta": {
+      "title": "sampler"
+    }
+  },
+  "82": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "81",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    }
+  },
+  "83": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "avatar/reference",
+      "images": [
+        "82",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "výstup"
+    }
+  }
+}

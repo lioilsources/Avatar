@@ -1,0 +1,22 @@
+{
+  "id": "rajon-portrait",
+  "version": 2,
+  "category": "artistic",
+  "label": { "cs": "Portrét pro Rajón", "en": "Rajón portrait" },
+  "checkpoint": "realvis_xl_v5",
+  "profile": "final",
+  "prompt_dialect": "natural",
+  "prompt_template": "digital oil painting, painterly portrait of {subject}, {attrs}, close-up bust portrait, head and shoulders only, face fills the upper half of the frame, front view, seen slightly from above, confident look, visible brush strokes, soft painted texture, realistic proportions, plain flat dark charcoal background, centered, highly detailed painting, fine art",
+  "negative_template": "{nsfw_lock}, {attrs_neg}, photograph, photo, photorealistic, hyperrealistic, dslr, film grain, skin pores, cartoon, anime, comic, line art, thick outlines, cel shading, 3d render, busy background, scenery, multiple people, full body, half body, waist, hands, cropped head, deformed, disfigured, blurry, watermark, text, signature",
+  "identity": { "method": "none", "weight": 0.0 },
+  "sampler": { "name": "dpmpp_2m", "scheduler": "karras", "steps": 30, "cfg": 5.5 },
+  "resolution": { "width": 1024, "height": 1024 },
+  "supports_attrs": [
+    "gender", "age", "ethnicity", "build", "height", "hair_style", "hair_color",
+    "beard", "outfit", "outfit_color", "headwear", "glasses", "mood"
+  ],
+  "nsfw_negative_lock": true,
+  "face_restore": 0.0,
+  "license_tier": "safe",
+  "hidden": true
+}

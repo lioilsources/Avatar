@@ -39,6 +39,10 @@ type Preset struct {
 	LicenseTier      string   `json:"license_tier"`
 	Thumbnail        string   `json:"thumbnail,omitempty"`
 
+	// Hidden skryje preset z katalogu appky. Slouží dávkám, které ho
+	// volají přímo (obsazení pro Rajón, bin/rajon-cast).
+	Hidden bool `json:"hidden,omitempty"`
+
 	// effectiveTier je dopočítaný tier po křížové kontrole s licenčním
 	// registrem. Není v JSONu presetu — plní ho loader.
 	effectiveTier Tier
