@@ -8,7 +8,7 @@ cast:
     seed: 61001
     attrs: {gender: man, age: twenties, ethnicity: mediterranean, build: athletic, hair_style: buzz, hair_color: black, beard: stubble, outfit: streetwear, outfit_color: green, headwear: cap, glasses: none, mood: confident}
   - name: Bára
-    seed: 61002
+    seed: 61025
     attrs: {gender: woman, age: thirties, ethnicity: nordic, build: slim, hair_style: undercut, hair_color: platinum, outfit: leather, outfit_color: black, headwear: none, glasses: none, mood: confident}
   - name: Kofi
     seed: 61003
@@ -44,7 +44,7 @@ cast:
     seed: 61013
     attrs: {gender: woman, age: twenties, ethnicity: east_asian, build: athletic, hair_style: long_straight, hair_color: black, outfit: streetwear, outfit_color: white, headwear: beanie, glasses: none, mood: smiling}
   - name: Pepa
-    seed: 61014
+    seed: 61026
     attrs: {gender: man, age: fifties, ethnicity: mediterranean, build: average, hair_style: short, hair_color: grey, beard: full_beard, outfit: leather, outfit_color: black, headwear: none, glasses: none, mood: serious}
   - name: Zara
     seed: 61015
@@ -56,7 +56,7 @@ cast:
     seed: 61017
     attrs: {gender: woman, age: sixties, ethnicity: nordic, build: slim, hair_style: bob, hair_color: white, outfit: business, outfit_color: black, headwear: none, glasses: round, mood: serious}
   - name: Rafi
-    seed: 61018
+    seed: 61027
     attrs: {gender: man, age: forties, ethnicity: south_asian, build: plus_size, hair_style: short, hair_color: black, beard: moustache, outfit: casual, outfit_color: purple, headwear: beret, glasses: none, mood: smiling}
   - name: Nia
     seed: 61019
