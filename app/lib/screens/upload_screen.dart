@@ -10,6 +10,7 @@ import '../models/render_job.dart';
 import '../services/api_client.dart';
 import '../services/quality_gate.dart';
 import 'consent_screen.dart';
+import 'identities_screen.dart';
 import 'look_screen.dart';
 import 'result_screen.dart';
 
@@ -233,11 +234,54 @@ class _UploadScreenState extends State<UploadScreen> {
     try {
       return await widget.api.createFace(photos);
     } on ApiException catch (e) {
+      if (e.code == 'face_limit') {
+        // Plno identit: nabídni výběr staré ke smazání a zkus to znovu.
+        if (!await _offerIdentityCleanup(e.message)) return null;
+        return widget.api.createFace(photos);
+      }
       // Server o souhlasu neví (např. nové zařízení po obnově serveru).
       if (e.statusCode != 403) rethrow;
       if (!await _ensureConsent(force: true)) return null;
       return widget.api.createFace(photos);
     }
+  }
+
+  /// Dialog při plném limitu identit. True = uživatel nějakou smazal.
+  Future<bool> _offerIdentityCleanup(String message) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Plno identit'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Zrušit'),
+          ),
+          FilledButton(
+            key: const Key('open-identities'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Vybrat ke smazání'),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return false;
+    return _openIdentities();
+  }
+
+  /// Otevře „Moje identity“. True = něco se smazalo.
+  Future<bool> _openIdentities() async {
+    final deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => IdentitiesScreen(api: widget.api)),
+    );
+    if (deleted != true) return false;
+    // Smazaná mohla být i identita z aktuálních fotek.
+    final current = _faceId;
+    if (current != null && !(await widget.api.store.readFaces()).contains(current)) {
+      if (mounted) setState(_forgetFace);
+    }
+    return true;
   }
 
   Future<void> _generate() async {
@@ -344,9 +388,11 @@ class _UploadScreenState extends State<UploadScreen> {
             key: const Key('menu'),
             enabled: !_busy,
             onSelected: (v) {
+              if (v == 'identities') _openIdentities();
               if (v == 'delete') _deleteMyData();
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'identities', child: Text('Moje identity')),
               PopupMenuItem(value: 'delete', child: Text('Smazat moje data')),
             ],
           ),

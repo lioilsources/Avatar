@@ -90,6 +90,27 @@ func (s *Store) GetFace(ctx context.Context, deviceID, id string) (*face.Face, e
 	return f, nil
 }
 
+// ListFaces vrátí identity zařízení, nejnovější první.
+func (s *Store) ListFaces(ctx context.Context, deviceID string) ([]*face.Face, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+faceCols+` FROM faces WHERE device_id = ? ORDER BY created_at DESC, id`, deviceID)
+	if err != nil {
+		return nil, fmt.Errorf("seznam identit: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck
+	var out []*face.Face
+	for rows.Next() {
+		f, err := scanFace(rows)
+		if err != nil {
+			return nil, fmt.Errorf("seznam identit: %w", err)
+		}
+		out = append(out, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("seznam identit: %w", err)
+	}
+	return out, nil
+}
+
 func (s *Store) CountFaces(ctx context.Context, deviceID string) (int, error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM faces WHERE device_id = ?`, deviceID).Scan(&n); err != nil {

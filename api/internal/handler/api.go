@@ -88,7 +88,9 @@ func (a *API) Routes(r chi.Router) {
 			r.Post("/consents", a.createConsent)
 
 			r.Post("/faces", a.createFace)
+			r.Get("/faces", a.listFaces)
 			r.Get("/faces/{faceID}", a.getFace)
+			r.Get("/faces/{faceID}/thumb", a.faceThumb)
 			r.Delete("/faces/{faceID}", a.deleteFace)
 
 			r.Post("/faces/{faceID}/train", a.startTraining)
