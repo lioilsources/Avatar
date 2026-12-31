@@ -677,3 +677,58 @@ func TestSSHTunnelRefusesBusyPort(t *testing.T) {
 		t.Error("ssh spuštěno přes obsazený port")
 	}
 }
+
+func TestFaceListThumbAndLimit(t *testing.T) {
+	e := newEnv(t)
+	a, b := e.device(), e.device()
+	e.consent(a)
+
+	if got := e.json(http.MethodGet, "/v1/faces", a, nil, http.StatusOK); len(got["faces"].([]any)) != 0 || got["limit"] != float64(2) {
+		t.Fatalf("prázdný seznam: %v", got)
+	}
+	first := e.upload(a, http.StatusCreated)["face_id"].(string)
+	e.clock.advance(time.Minute)
+	second := e.upload(a, http.StatusCreated)["face_id"].(string)
+
+	// Plno: odpověď nese kód, podle kterého appka nabídne mazání.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("photos", "selfie.jpg")
+	fw.Write([]byte("jpeg-bytes")) //nolint:errcheck
+	mw.Close()                     //nolint:errcheck
+	full := e.do(http.MethodPost, "/v1/faces", a, &buf, mw.FormDataContentType())
+	var limitErr map[string]any
+	_ = json.NewDecoder(full.Body).Decode(&limitErr)
+	if full.StatusCode != http.StatusTooManyRequests || limitErr["code"] != "face_limit" ||
+		!strings.Contains(limitErr["error"].(string), "Moje identity") {
+		t.Fatalf("limit identit: %d %v", full.StatusCode, limitErr)
+	}
+
+	list := e.json(http.MethodGet, "/v1/faces", a, nil, http.StatusOK)["faces"].([]any)
+	if len(list) != 2 || list[0].(map[string]any)["face_id"] != second || list[1].(map[string]any)["face_id"] != first {
+		t.Fatalf("seznam není od nejnovější: %v", list)
+	}
+	if got := e.json(http.MethodGet, "/v1/faces", b, nil, http.StatusOK)["faces"].([]any); len(got) != 0 {
+		t.Fatalf("cizí zařízení vidí identity: %v", got)
+	}
+
+	// Náhled jen pro vlastní zařízení.
+	thumb := e.do(http.MethodGet, "/v1/faces/"+first+"/thumb", a, nil, "")
+	body, _ := io.ReadAll(thumb.Body)
+	if thumb.StatusCode != http.StatusOK || string(body) != "jpeg-bytes" {
+		t.Fatalf("náhled: %d %q", thumb.StatusCode, body)
+	}
+	if r := e.do(http.MethodGet, "/v1/faces/"+first+"/thumb", b, nil, ""); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("cizí náhled: %d", r.StatusCode)
+	}
+
+	// Smazání jedné identity uvolní místo.
+	e.json(http.MethodDelete, "/v1/faces/"+first, a, nil, http.StatusNoContent)
+	if got := e.json(http.MethodGet, "/v1/faces", a, nil, http.StatusOK)["faces"].([]any); len(got) != 1 {
+		t.Fatalf("po smazání: %v", got)
+	}
+	if r := e.do(http.MethodGet, "/v1/faces/"+first+"/thumb", a, nil, ""); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("náhled smazané identity: %d", r.StatusCode)
+	}
+	e.upload(a, http.StatusCreated)
+}

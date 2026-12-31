@@ -12,7 +12,10 @@ import 'device_store.dart';
 class ApiException implements Exception {
   final String message;
   final int? statusCode;
-  ApiException(this.message, [this.statusCode]);
+
+  /// Strojový kód chyby ze serveru (např. `face_limit`), jinak null.
+  final String? code;
+  ApiException(this.message, [this.statusCode, this.code]);
   @override
   String toString() => message;
 }
@@ -24,6 +27,28 @@ class PendingRender {
   final String? faceId;
   const PendingRender(
       {required this.jobId, required this.presetId, this.faceId});
+}
+
+/// Identita (sada fotek jednoho člověka) uložená na serveru.
+class FaceSummary {
+  final String id;
+  final DateTime createdAt;
+  final int photos;
+
+  /// Stav tréninku modelu podoby: none, queued, running, done, failed.
+  final String trainState;
+  const FaceSummary(
+      {required this.id,
+      required this.createdAt,
+      required this.photos,
+      required this.trainState});
+
+  factory FaceSummary.fromJson(Map<String, dynamic> j) => FaceSummary(
+        id: j['face_id'] as String,
+        createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+        photos: (j['photos'] as num?)?.toInt() ?? 0,
+        trainState: j['train_state'] as String? ?? 'none',
+      );
 }
 
 /// Verze textu souhlasu. Změna textu = nová verze = souhlas znovu.
@@ -112,13 +137,36 @@ class ApiClient {
     await store.writeFaces(faces.where((f) => f != faceId).toList());
   }
 
-  /// Smaže všechny identity, které tohle zařízení nahrálo.
+  /// Smaže všechny identity zařízení. Bere je ze serveru, ne z lokálního
+  /// seznamu: ten po reinstalaci nebo obnově zálohy nemusí být úplný.
   Future<int> deleteAllFaces() async {
-    final faces = await store.readFaces();
-    for (final id in faces) {
-      await deleteFace(id);
+    final (:faces, limit: _) = await listFaces();
+    for (final f in faces) {
+      await deleteFace(f.id);
     }
     return faces.length;
+  }
+
+  /// Identity zařízení podle serveru (nejnovější první) a jejich limit.
+  /// Lokální seznam se srovná se serverem.
+  Future<({List<FaceSummary> faces, int limit})> listFaces() async {
+    final resp =
+        await _authed((h) => _http.get(_uri('/v1/faces'), headers: h));
+    final body = _decode(resp);
+    final faces = [
+      for (final f in body['faces'] as List<dynamic>? ?? const [])
+        FaceSummary.fromJson(f as Map<String, dynamic>)
+    ];
+    await store.writeFaces([for (final f in faces) f.id]);
+    return (faces: faces, limit: (body['limit'] as num?)?.toInt() ?? 0);
+  }
+
+  /// Referenční fotka identity pro náhled v seznamu.
+  Future<Uint8List> faceThumb(String faceId) async {
+    final resp = await _authed(
+        (h) => _http.get(_uri('/v1/faces/$faceId/thumb'), headers: h));
+    if (resp.statusCode != 200) _decode(resp);
+    return resp.bodyBytes;
   }
 
   Future<List<Preset>> listPresets() async {
@@ -326,7 +374,8 @@ class ApiClient {
       );
     }
     if (resp.statusCode >= 400) {
-      throw ApiException(body['error'] as String? ?? 'chyba serveru', resp.statusCode);
+      throw ApiException(body['error'] as String? ?? 'chyba serveru',
+          resp.statusCode, body['code'] as String?);
     }
     return body;
   }

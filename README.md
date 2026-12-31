@@ -197,7 +197,9 @@ Překročený limit vrací 429, upload bez souhlasu 403.
 | `GET` | `/v1/attributes` | atributy pro editor: typ, skupina, volby, české názvy (bez prompt fragmentů) |
 | `POST` | `/v1/devices` | → `{device_id, device_token}`; token se ukládá jen jako hash, vrací se jednou |
 | `POST` | `/v1/consents` | `{version, adult: true, own_face: true}`; bez souhlasu nejde upload |
-| `POST` | `/v1/faces` | multipart `photos` → `face_id`; zařadí job `analyze` (rysy ze selfie) |
+| `POST` | `/v1/faces` | multipart `photos` → `face_id`; zařadí job `analyze` (rysy ze selfie). Plný limit: 429 s `code: face_limit` |
+| `GET` | `/v1/faces` | identity zařízení (nejnovější první) a `limit`; appka z nich staví „Moje identity“ |
+| `GET` | `/v1/faces/{id}/thumb` | referenční fotka identity pro náhled, jen pro vlastní zařízení |
 | `GET` | `/v1/faces/{id}` | včetně `photos_pruned` (retence) a `traits` (rysy ze selfie, viz níže) |
 | `DELETE` | `/v1/faces/{id}` | smaže hned fotky, recepty a výsledky na API a zařadí job `delete` (LoRA a pracovní soubory na GPU stroji) |
 | `POST` | `/v1/faces/{id}/train` | zařadí trénink LoRA (job `train`) |

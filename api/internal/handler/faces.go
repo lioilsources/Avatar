@@ -42,8 +42,12 @@ func (a *API) createFace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n >= a.cfg.MaxFacesPerDevice {
-		writeErr(w, http.StatusTooManyRequests,
-			fmt.Sprintf("limit %d identit na zařízení; smaž starou identitu", a.cfg.MaxFacesPerDevice))
+		// code dovolí appce nabídnout rovnou výběr identity ke smazání.
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": fmt.Sprintf("Máš už %d identity, víc se nevejde. Starou smažeš v menu ⋯ → Moje identity.", a.cfg.MaxFacesPerDevice),
+			"code":  "face_limit",
+			"limit": a.cfg.MaxFacesPerDevice,
+		})
 		return
 	}
 
@@ -158,7 +162,11 @@ func (a *API) getFace(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, faceView(f))
+}
+
+func faceView(f *face.Face) map[string]any {
+	return map[string]any{
 		"face_id":       f.ID,
 		"version":       f.Version(),
 		"photos":        len(f.SourcePhotos),
@@ -167,7 +175,39 @@ func (a *API) getFace(w http.ResponseWriter, r *http.Request) {
 		"created_at":    f.CreatedAt,
 		// null = analýza selfie ještě nedoběhla; {} = nic jistého nenašla.
 		"traits": f.Traits,
-	})
+	}
+}
+
+// listFaces vrátí identity zařízení i limit, aby si appka mohla vybrat,
+// kterou smazat. Server je zdroj pravdy: appka po reinstalaci nebo obnově
+// zálohy nemusí znát všechny identity, které zabírají limit.
+func (a *API) listFaces(w http.ResponseWriter, r *http.Request) {
+	faces, err := a.store.ListFaces(r.Context(), deviceID(r))
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(faces))
+	for _, f := range faces {
+		out = append(out, faceView(f))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"faces": out, "limit": a.cfg.MaxFacesPerDevice})
+}
+
+// faceThumb pošle referenční fotku identity, jen jejímu zařízení. Appka z ní
+// ukáže náhled, aby uživatel poznal, kterou identitu maže.
+func (a *API) faceThumb(w http.ResponseWriter, r *http.Request) {
+	f, err := a.store.GetFace(r.Context(), deviceID(r), chi.URLParam(r, "faceID"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && f.RefCrop == "") {
+		writeErr(w, http.StatusNotFound, "identita nenalezena")
+		return
+	}
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeFile(w, r, f.RefCrop)
 }
 
 // deleteFace maže identitu. Je to biometrický údaj podle GDPR čl. 9 —
